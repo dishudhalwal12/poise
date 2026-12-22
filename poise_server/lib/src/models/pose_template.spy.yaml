@@ -1,0 +1,21 @@
+### A reusable reference pose template in the Poise community library.
+class: PoseTemplate
+table: pose_template
+fields:
+  ### Display name of the pose template.
+  title: String
+  ### Category such as Portrait, Street, Couple, Fitness, or Editorial.
+  category: String
+  ### Public storage URL or builtin:// vector silhouette identifier.
+  imageUrl: String
+  ### JSON-encoded map of the 8 target joint angles in degrees.
+  anglesJson: String
+  ### Authenticated user ID of the creator (null for seeded community templates).
+  createdByUserId: String?
+  ### Creation timestamp (UTC).
+  createdAt: DateTime, default=now
+indexes:
+  pose_template_category_idx:
+    fields: category
+  pose_template_created_at_idx:
+    fields: createdAt

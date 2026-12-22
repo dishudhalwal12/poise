@@ -1,0 +1,7 @@
+### Domain exception returned safely to Flutter clients.
+exception: PoiseException
+fields:
+  ### Human-readable error message.
+  message: String
+  ### Optional short error code (e.g. unauthorized, validation, not_found).
+  code: String?
