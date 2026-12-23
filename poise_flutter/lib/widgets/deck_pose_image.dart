@@ -1,4 +1,6 @@
-// ignore: deprecated_member_use
+// ignore_for_file: deprecated_member_use
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../core/theme/poise_theme.dart';
@@ -24,6 +26,15 @@ class DeckPoseImage extends StatelessWidget {
     if (item.localBytes != null) {
       return Image.memory(
         item.localBytes!,
+        fit: fit,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _placeholder(),
+      );
+    }
+
+    if (item.localFilePath != null && item.localFilePath!.isNotEmpty) {
+      return Image.file(
+        File(item.localFilePath!),
         fit: fit,
         gaplessPlayback: true,
         errorBuilder: (_, _, _) => _placeholder(),

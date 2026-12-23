@@ -35,6 +35,8 @@ dependencies:
   google_fonts: ^8.1.0
   google_mlkit_pose_detection: 1.0.3
   image_picker: ^1.2.4
+  path_provider: ^2.1.5
+  shared_preferences: ^2.5.3
   poise_client:
     path: ../poise_client
   sensors_plus: ^7.1.1

@@ -22,7 +22,6 @@ import '../../widgets/match_score_badge.dart';
 import '../../widgets/pose_silhouette_view.dart';
 import '../../widgets/pose_skeleton_painter.dart';
 import '../../widgets/tilt_level_indicator.dart';
-import '../leaderboard/publish_match_sheet.dart';
 
 /// Live Pose Matcher Camera & Tilt Leveler.
 ///
@@ -107,9 +106,9 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
       if (parsed.isNotEmpty) {
         _targetAngles = parsed;
       } else {
-        _targetAngles = PoseAngleMath.parseAnglesJson(
-          PoseConstants.defaultStandingAnglesJson(),
-        );
+        // No measured target yet: stay empty (score 0) until extraction
+        // lands, instead of silently matching against a generic pose.
+        _targetAngles = const <String, double>{};
         // Extract real 8-joint angles for local deck photos on mobile.
         if (!kIsWeb &&
             PoseMlService.isSupported &&
@@ -120,11 +119,17 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
     } else {
       _activeTemplateId = widget.template?.id;
       _activeTitle = widget.template?.title ?? 'Freeform Pose';
-      _targetAngles = widget.template != null
-          ? PoseAngleMath.parseAnglesJson(widget.template!.anglesJson)
-          : PoseAngleMath.parseAnglesJson(
-              PoseConstants.defaultStandingAnglesJson(),
-            );
+      if (widget.template != null) {
+        _targetAngles = PoseAngleMath.parseAnglesJson(
+          widget.template!.anglesJson,
+        );
+        if (_targetAngles.isEmpty) {
+          _referenceWarning =
+              'Template has no measured pose — visual overlay only.';
+        }
+      } else {
+        _targetAngles = const <String, double>{};
+      }
     }
     _startTiltSensor();
   }
@@ -142,6 +147,8 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
       if (anglesJson == null) {
         setState(() {
           _isExtractingRef = false;
+          _targetAngles = const <String, double>{};
+          _debouncer.reset();
           _referenceWarning =
               'No person detected in this reference photo — visual overlay only.';
         });
@@ -151,6 +158,8 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
       if (parsed.isEmpty) {
         setState(() {
           _isExtractingRef = false;
+          _targetAngles = const <String, double>{};
+          _debouncer.reset();
           _referenceWarning =
               'Could not measure confident joints — visual overlay only.';
         });
@@ -171,6 +180,8 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
       if (!mounted) return;
       setState(() {
         _isExtractingRef = false;
+        _targetAngles = const <String, double>{};
+        _debouncer.reset();
         _referenceWarning =
             'Reference pose analysis skipped — visual overlay still active.';
       });
@@ -563,47 +574,11 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
               const SizedBox(height: 6),
               Text(
                 shot.wasLevel
-                    ? 'Horizon locked level! Publish your shot to the community leaderboard.'
-                    : 'Captured and saved locally. Publish your shot to the community leaderboard.',
+                    ? 'Horizon locked level — saved locally.'
+                    : 'Captured and saved locally.',
                 style: const TextStyle(
                   color: PoiseColors.inkSecondary,
                   fontSize: 12,
-                ),
-              ),
-              const SizedBox(height: 14),
-              FilledButton.icon(
-                onPressed: () async {
-                  Navigator.of(dialogContext).pop();
-                  final published = await showModalBottomSheet<bool>(
-                    context: context,
-                    isScrollControlled: true,
-                    backgroundColor: PoiseColors.surface,
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.vertical(
-                        top: Radius.circular(24),
-                      ),
-                    ),
-                    builder: (_) => PublishMatchSheet(shot: shot),
-                  );
-                  if (published == true && mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Published to the live Leaderboard!'),
-                      ),
-                    );
-                  }
-                },
-                style: FilledButton.styleFrom(
-                  backgroundColor: PoiseColors.accent,
-                  foregroundColor: PoiseColors.accentInk,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                icon: const Icon(Icons.publish_rounded),
-                label: const Text(
-                  'Publish to Leaderboard',
-                  style: TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
               const SizedBox(height: 8),

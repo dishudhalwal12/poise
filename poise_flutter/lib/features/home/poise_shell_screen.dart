@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../core/theme/poise_theme.dart';
 import '../../core/utils/pose_ml_service.dart';
@@ -15,11 +18,10 @@ import '../deck/import_library_screen.dart';
 import '../deck/pose_deck_screen.dart';
 import '../deck/pose_detail_screen.dart';
 import '../deck/wishlist_screen.dart';
-import '../leaderboard/leaderboard_screen.dart';
 import '../onboarding/onboarding_screen.dart';
 import '../settings/settings_screen.dart';
 
-enum _PoiseTab { feed, wishlist, importLib, leaderboard, settings, detail }
+enum _PoiseTab { feed, wishlist, importLib, settings, detail }
 
 /// Primary application shell adopting the teammate's exact Onboarding → Swipe
 /// Feed → Wishlist / Import / Detail / Settings experience while keeping the
@@ -77,19 +79,44 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen> {
             })
           >[];
 
-      for (final file in files) {
-        final bytes = await file.readAsBytes();
+      // Copy picks into app-private storage first: picker cache paths do
+      // not survive a restart, copied files do (persistence fix).
+      final docs = await getApplicationDocumentsDirectory();
+      final libDir = Directory('${docs.path}/library');
+      await libDir.create(recursive: true);
+
+      for (var i = 0; i < files.length; i++) {
+        final file = files[i];
+        final stored = File(
+          '${libDir.path}/${DateTime.now().microsecondsSinceEpoch}_$i.jpg',
+        );
+        await File(file.path).copy(stored.path);
+        final bytes = await stored.readAsBytes();
+
+        var aspectRatio = 0.80;
+        try {
+          final codec = await ui.instantiateImageCodec(bytes);
+          final frame = await codec.getNextFrame();
+          if (frame.image.height > 0) {
+            aspectRatio = frame.image.width / frame.image.height;
+          }
+          frame.image.dispose();
+          codec.dispose();
+        } catch (_) {
+          // Keep the 0.80 fallback aspect for undecodable images.
+        }
+
         String? anglesJson;
         if (!kIsWeb && PoseMlService.isSupported) {
           anglesJson = await PoseMlService.extractAnglesOrNullFromFile(
-            file.path,
+            stored.path,
           );
           if (anglesJson == null) noPersonCount++;
         }
         picks.add((
           bytes: bytes,
-          path: file.path,
-          aspectRatio: 0.80,
+          path: stored.path,
+          aspectRatio: aspectRatio,
           anglesJson: anglesJson,
         ));
       }
@@ -203,7 +230,6 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen> {
         onImportLocalPhotos: _importLocalPhotos,
         onOpenDetail: (item) => _openDetail(item, _PoiseTab.importLib),
       ),
-      _PoiseTab.leaderboard => const LeaderboardScreen(),
       _PoiseTab.settings => const SettingsScreen(),
       _PoiseTab.detail => PoseDetailScreen(
         itemId: _detailItemId ?? '',
@@ -319,12 +345,6 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen> {
                 tooltip: 'Import',
                 active: activeNavTab == _PoiseTab.importLib,
                 onTap: () => setState(() => _tab = _PoiseTab.importLib),
-              ),
-              _NavIconButton(
-                icon: Icons.emoji_events_rounded,
-                tooltip: 'Leaderboard',
-                active: activeNavTab == _PoiseTab.leaderboard,
-                onTap: () => setState(() => _tab = _PoiseTab.leaderboard),
               ),
               _NavIconButton(
                 icon: Icons.person_rounded,

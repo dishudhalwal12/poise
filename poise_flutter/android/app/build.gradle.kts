@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -6,6 +8,12 @@ plugins {
 
 // SERVERPOD_APP_BUILD is set when building on Serverpod Cloud.
 val isServerpodCloudBuild = System.getenv("SERVERPOD_APP_BUILD") != null
+
+val keyProps = Properties()
+val keyPropsFile = rootProject.file("key.properties")
+if (keyPropsFile.exists()) {
+    keyProps.load(keyPropsFile.inputStream())
+}
 
 android {
     signingConfigs {
@@ -18,6 +26,15 @@ android {
                 storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("ANDROID_KEY_ALIAS")
                 keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        } else if (keyPropsFile.exists()) {
+            // Local stable signing (same keystore as the Tauri release).
+            // key.properties is gitignored; see RELEASE_REPORT.md.
+            create("release") {
+                storeFile = file(keyProps.getProperty("storeFile"))
+                storePassword = keyProps.getProperty("storePassword")
+                keyAlias = keyProps.getProperty("keyAlias")
+                keyPassword = keyProps.getProperty("keyPassword")
             }
         }
     }
@@ -52,7 +69,7 @@ android {
             // Release builds on Serverpod Cloud are signed with the release
             // signing config. Everywhere else, the debug keys are used so
             // `flutter run --release` works.
-            signingConfig = if (isServerpodCloudBuild) {
+            signingConfig = if (isServerpodCloudBuild || keyPropsFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")

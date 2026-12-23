@@ -1,6 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:poise_client/poise_client.dart';
 
@@ -71,6 +76,45 @@ class DeckPoseItem {
     DeckPoseStatus.recreateSelected => 'recreate_selected',
     DeckPoseStatus.recreated => 'recreated',
   };
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'source': source.name,
+    'status': status.name,
+    'importedAt': importedAt.toIso8601String(),
+    'lastActionAt': lastActionAt.toIso8601String(),
+    'queuePosition': queuePosition,
+    'aspectRatio': aspectRatio,
+    'templateId': templateId,
+    'imageUrl': imageUrl,
+    'localFilePath': localFilePath,
+    'anglesJson': anglesJson,
+    'category': category,
+  };
+
+  factory DeckPoseItem.fromJson(Map<String, dynamic> json) {
+    DeckPoseStatus parseStatus(String? v) => DeckPoseStatus.values
+        .firstWhere((s) => s.name == v, orElse: () => DeckPoseStatus.pending);
+    DeckPoseSource parseSource(String? v) => DeckPoseSource.values
+        .firstWhere((s) => s.name == v, orElse: () => DeckPoseSource.local);
+    DateTime parseDate(Object? v, DateTime fallback) =>
+        v is String ? (DateTime.tryParse(v) ?? fallback) : fallback;
+    final now = DateTime.now();
+    return DeckPoseItem(
+      id: json['id'] as String? ?? 'restored_${now.microsecondsSinceEpoch}',
+      source: parseSource(json['source'] as String?),
+      status: parseStatus(json['status'] as String?),
+      importedAt: parseDate(json['importedAt'], now),
+      lastActionAt: parseDate(json['lastActionAt'], now),
+      queuePosition: (json['queuePosition'] as num?)?.toInt() ?? 0,
+      aspectRatio: (json['aspectRatio'] as num?)?.toDouble() ?? 0.80,
+      templateId: (json['templateId'] as num?)?.toInt(),
+      imageUrl: json['imageUrl'] as String?,
+      localFilePath: json['localFilePath'] as String?,
+      anglesJson: json['anglesJson'] as String?,
+      category: json['category'] as String?,
+    );
+  }
 
   DeckPoseItem copyWith({
     DeckPoseStatus? status,
@@ -174,19 +218,70 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
         ? _itemsFromTemplates(initialTemplates)
         : const <DeckPoseItem>[];
 
-    return PoseDeckState(
+    final initial = PoseDeckState(
       items: seededItems,
       defaultOpacity: 0.50,
       showOnboarding: true,
     );
+    // Restore the local library (metadata + copied files) from disk.
+    unawaited(_loadPersisted());
+    return initial;
+  }
+
+  static const _prefsKey = 'poise_deck_v1';
+
+  Future<void> _loadPersisted() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefsKey);
+      if (raw == null) return;
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final rawItems = (decoded['items'] as List?) ?? const [];
+      final items = <DeckPoseItem>[];
+      for (final entry in rawItems) {
+        if (entry is! Map<String, dynamic>) continue;
+        final item = DeckPoseItem.fromJson(entry);
+        if (item.source == DeckPoseSource.local &&
+            item.localFilePath != null &&
+            !File(item.localFilePath!).existsSync()) {
+          continue;
+        }
+        items.add(item);
+      }
+      state = PoseDeckState(
+        items: items,
+        defaultOpacity: (decoded['defaultOpacity'] as num?)?.toDouble() ?? 0.50,
+        showOnboarding: decoded['showOnboarding'] as bool? ?? items.isEmpty,
+      );
+    } catch (_) {
+      // Corrupt/absent prefs: keep the seeded in-memory state.
+    }
+  }
+
+  Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _prefsKey,
+        jsonEncode({
+          'items': state.items.map((i) => i.toJson()).toList(),
+          'defaultOpacity': state.defaultOpacity,
+          'showOnboarding': state.showOnboarding,
+        }),
+      );
+    } catch (_) {
+      // Persistence is best-effort for this test build.
+    }
   }
 
   void dismissOnboarding() {
     state = state.copyWith(showOnboarding: false);
+    unawaited(_persist());
   }
 
   void setDefaultOpacity(double value) {
     state = state.copyWith(defaultOpacity: value.clamp(0.05, 0.95));
+    unawaited(_persist());
   }
 
   void mergeTemplates(List<PoseTemplate> templates) {
@@ -222,6 +317,7 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
 
     if (added.isNotEmpty) {
       state = state.copyWith(items: [...state.items, ...added]);
+      unawaited(_persist());
     }
   }
 
@@ -278,6 +374,7 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
       items: [...newItems, ...shiftedExisting],
       showOnboarding: false,
     );
+    unawaited(_persist());
     return newItems.length;
   }
 
@@ -288,6 +385,7 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
           if (item.id == id) item.copyWith(anglesJson: anglesJson) else item,
       ],
     );
+    unawaited(_persist());
   }
 
   void reject(String id) {
@@ -342,6 +440,7 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
       ],
       clearUndo: true,
     );
+    unawaited(_persist());
   }
 
   void dismissToast() {
@@ -353,8 +452,7 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
         .where(
           (i) =>
               i.status == DeckPoseStatus.recreated ||
-              i.status == DeckPoseStatus.recreateSelected ||
-              i.status == DeckPoseStatus.wishlisted,
+              i.status == DeckPoseStatus.recreateSelected,
         )
         .toList();
     if (eligible.isEmpty) return 0;
@@ -377,6 +475,7 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
             item,
       ],
     );
+    unawaited(_persist());
     return eligible.length;
   }
 
@@ -408,6 +507,7 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
             item,
       ],
     );
+    unawaited(_persist());
     return shuffled.length;
   }
 
@@ -419,6 +519,16 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
       showOnboarding: true,
     );
     ref.invalidate(poseTemplatesProvider);
+    unawaited(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_prefsKey);
+        final docs = await getApplicationDocumentsDirectory();
+        await Directory('${docs.path}/library').delete(recursive: true);
+      } catch (_) {
+        // Best-effort cleanup for this test build.
+      }
+    }());
   }
 
   void _transition(
@@ -450,6 +560,7 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
           : null,
       clearUndo: !undoable,
     );
+    unawaited(_persist());
   }
 
   List<DeckPoseItem> _itemsFromTemplates(List<PoseTemplate> templates) {
