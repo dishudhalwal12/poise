@@ -1,0 +1,20 @@
+[package]
+name = "tauri-plugin-poise"
+version = "0.1.0"
+description = "Poise Gate 0 Android overlay plugin: system image picker, SYSTEM_ALERT_WINDOW flow, bounded TYPE_APPLICATION_OVERLAY foreground-service session, and native still-image camera handoff."
+authors = ["Poise"]
+edition = "2021"
+rust-version = "1.77"
+license = "Apache-2.0 OR MIT"
+links = "tauri-plugin-poise"
+
+[lib]
+name = "tauri_plugin_poise"
+path = "src/lib.rs"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
+
+[dependencies]
+tauri = { version = "2", default-features = false }
+serde_json = "1"

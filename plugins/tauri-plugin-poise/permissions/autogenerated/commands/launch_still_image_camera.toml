@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-launch-still-image-camera"
+description = "Enables the launch_still_image_camera command without any pre-configured scope."
+commands.allow = ["launch_still_image_camera"]
+
+[[permission]]
+identifier = "deny-launch-still-image-camera"
+description = "Denies the launch_still_image_camera command without any pre-configured scope."
+commands.deny = ["launch_still_image_camera"]

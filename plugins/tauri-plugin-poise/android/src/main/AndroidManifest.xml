@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      Package visibility (Android 11+): without this <queries> entry,
+      resolveActivity() for the still-image camera intent returns null
+      for a normal app (AppsFilter BLOCKED in logcat) even though a
+      handler exists — verified on the API 35 emulator, see GATE0_REPORT.md.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+        </intent>
+    </queries>
+
+    <!-- Draw over other apps (special access, user-granted in Settings). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Foreground service (Android 9+) and its Android 14 typed variant. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Android 13+ notification permission for the FGS notification (declaration only;
+         Gate 0 UI does not runtime-request it — notification is simply hidden if denied). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <!--
+          Bounded overlay session service.
+          foregroundServiceType="specialUse" (API 34+) requires the
+          PROPERTY_SPECIAL_USE_FGS_SUBTYPE property below, describing the
+          use case: a user-visible pose-reference overlay that must stay
+          alive over the native camera app while the user frames a shot.
+        -->
+        <service
+            android:name="app.tauri.poise.OverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Poise pose-reference overlay: keeps a bounded, user-adjusted reference image visible over the native camera while the user captures photos." />
+        </service>
+    </application>
+</manifest>

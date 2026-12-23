@@ -1,0 +1,13 @@
+"$schema" = "schemas/schema.json"
+
+[default]
+description = "Poise Gate 0: allow local image pick, overlay permission/session, still-image camera launch and diagnostics on Android."
+permissions = [
+  "allow-pick-local-image",
+  "allow-check-overlay-permission",
+  "allow-request-overlay-permission",
+  "allow-start-overlay-session",
+  "allow-stop-overlay-session",
+  "allow-launch-still-image-camera",
+  "allow-get-last-diagnostics",
+]

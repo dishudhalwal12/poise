@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-pick-local-image"
+description = "Enables the pick_local_image command without any pre-configured scope."
+commands.allow = ["pick_local_image"]
+
+[[permission]]
+identifier = "deny-pick-local-image"
+description = "Denies the pick_local_image command without any pre-configured scope."
+commands.deny = ["pick_local_image"]
