@@ -19,13 +19,13 @@ log and `src/styles/tokens.css` for the implemented tokens).
   — `npx tauri android build --apk --debug --target aarch64`, exit 0,
   253 MB, `native-code: 'arm64-v8a'`, `com.poise.app` v0.1.0 (minSdk 24 /
   targetSdk 37), SHA-256
-  `19157c985f69cd625cc3b016e7e401e1c3bdcb74083bd7bd4486bba2d8a63499`.
+  `aea9dc8b4b74b038563875916cfb445615ff019eec6ddb9d032649fedf242445` (round-3 polish build).
 
 ## Sampled vs implemented values
 
 | Token | Sampled from `inspiration.webp` | Implemented (`tokens.css`/CSS) | Notes |
 |---|---|---|---|
-| Screen base | `#1F2125` dominant (chip row 5607px), `#202226` top bar | `--bg:#1F2125`, `--bg-deep:#131315` | Deep tone used only as edge/vignette |
+| Screen base | `#1F2125` dominant (chip row 5607px), `#202226` top bar | **Round 3: `--bg:#121214`, `--bg-deep:#0E0E10`** (deepened per 6-item audit; sampled phone interior sits between) | Surfaces raised to `#222226/#28282D` to keep contrast |
 | Raised surface | brief range `#232327/#2A2A2E` | `--surface:#232327`, `--surface-2:#2A2A2E` | Header circles, cards, pills |
 | Onboarding gradient | profile `#B1300E` (top region) → `#932C14`→`#702619`→`#49221F`→`#2C2022`→`#1F2125` | `linear-gradient(#9C2F12,#8E2A13 22%,#702619 42%,#48231F 62%,#2C2022 80%,#1F2125)` + 4% radial glow | Top stop darkened from first-sample `#B1300E` after round-1 screenshot proved too bright/red vs reference; final sits in the sampled y180–240 band |
 | Headline accent | glyph median `#DF5A24`, common interior `#E85B22` | `--accent-coral:#E85B22` | — |
@@ -130,3 +130,48 @@ connected)**.
 - Screenshots 01–06 and the composite were captured from the final APK
   above on `poise_api35` with real imported photography (5 pushed test
   portraits in `/sdcard/Pictures`), never blank placeholders.
+
+
+---
+
+## Round 3 — 6-item visual audit fixes (final build above)
+
+Verified against a regenerated `screenshots/side_by_side_comparison.png`
+(inspected panel-by-panel) on `poise_api35`, final SHA
+`aea9dc8b4b74b038563875916cfb445615ff019eec6ddb9d032649fedf242445`:
+
+1. **Status/nav bars (native):** `MainActivity` now sets transparent bars +
+   `WindowInsetsControllerCompat.isAppearanceLightStatusBars=false` /
+   `isAppearanceLightNavigationBars=false` (white icons). Clock, signal and
+   battery are clearly visible on every dark screen in the composite.
+2. **True deep matte canvas:** `--bg:#121214` (was `#1F2125`),
+   `--bg-deep:#0E0E10`, surfaces `#222226/#28282D`. Feed/detail/settings
+   backgrounds now match the reference phones' near-black; chips/pills
+   regain contrast.
+3. **Bottom nav:** all four tabs are now cohesive filled SVGs (flame,
+   heart, image, person), solid `#FFFFFF` active / solid `#6E6E76`
+   inactive (`--faint` retokenised), centre-clustered as in the reference.
+4. **Onboarding:** tilted cards shrunk (158px) inside a narrower centred
+   stage — neither card is clipped, clear breathing room on both edges.
+   Gradient now blends through `#3D2020/#1C1517` to `#121214` behind the
+   headline. CTA chevrons are thin (1.6px) fading steps (25%/50%/85%
+   left→right). The “Import a Pinterest board” link was removed from
+   onboarding (Phase-4 note lives in the Import tab); bottom is clean
+   with safe-area margin above the gesture bar.
+5. **Detail:** `OVERLAY DEFAULTS` slider/permission rows removed (Settings
+   only). Hero restored tall/near-square (340px, 28px radius) with **no**
+   `Pose 1` badge. `ABOUT THIS POSE`, icon-prefixed metadata pills
+   (image/crop/calendar/heart glyphs ≤12px, INTERESTS-style), and action
+   pills with generous spacing above the bottom nav.
+6. **Settings/Wishlist:** scroll areas now end with
+   `safe-area + 84px` bottom padding (diagnostics line never collides with
+   the nav). Back `<` removed from top-level tabs (Wishlist, Import,
+   Settings — invisible spacer keeps titles centred; `<` retained only on
+   pushed Detail). Wishlist grid cards gained a bottom gradient scrim and
+   label/chip separation so `Pose #N` and the status pill no longer crowd.
+
+Remaining deliberate deltas vs the reference mock: Android's taller
+2400px viewport (feed card flexes taller; scroll screens have more dark
+space), onboarding cards sit slightly larger/left-weighted than the
+reference's (unclipped, breathing room preserved), and photo content is
+test photography rather than the reference's models.

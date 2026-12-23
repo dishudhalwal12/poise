@@ -2,21 +2,21 @@
    See DESIGN_TOKENS.md for pixel evidence for every value. */
 :root {
   /* Surfaces */
-  --bg: #1f2125;
-  --bg-deep: #131315;
-  --surface: #232327;
-  --surface-2: #2a2a2e;
-  --surface-chip: #1f2125;
+  --bg: #121214;
+  --bg-deep: #0e0e10;
+  --surface: #222226;
+  --surface-2: #28282d;
+  --surface-chip: #222226;
 
   /* Onboarding warm rust gradient (sampled stops) */
   --onboard-gradient: linear-gradient(
     180deg,
     #9c2f12 0%,
     #8e2a13 22%,
-    #702619 42%,
-    #48231f 62%,
-    #2c2022 80%,
-    #1f2125 100%
+    #6e2519 42%,
+    #3d2020 62%,
+    #1c1517 80%,
+    #121214 100%
   );
   --glow-rust: rgba(124, 39, 17, 0.55);
 
@@ -40,7 +40,7 @@
   --text: #ffffff;
   --text-body: #ededef;
   --muted: #9a989c;
-  --faint: #7c7c82;
+  --faint: #6e6e76;
 
   /* Lines / translucency */
   --hairline: rgba(255, 255, 255, 0.12);

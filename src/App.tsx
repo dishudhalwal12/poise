@@ -48,7 +48,7 @@ const IconChevronLeft = () => (
   <svg {...S}><polyline points="15 18 9 12 15 6" /></svg>
 );
 const IconChevronsRight = () => (
-  <svg {...S}><polyline points="13 6 19 12 13 18" opacity=".45" /><polyline points="9 6 15 12 9 18" opacity=".75" /><polyline points="5 6 11 12 5 18" /></svg>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="2 5 8 12 2 19" opacity=".25" /><polyline points="6 5 12 12 6 19" opacity=".5" /><polyline points="10 5 16 12 10 19" opacity=".85" /></svg>
 );
 const IconFlame = () => (
   <svg {...S}><path d="M12 22c3.9 0 6.5-2.6 6.5-6.2 0-2.7-1.7-5-3.2-6.5-1.3-1.3-2.5-3.1-2.5-6.1-2.9 1.6-4.7 4.4-4.7 7.1-.9-.4-1.6-1.1-2-2.2-.5 1.3-.8 2.7-.8 4.1C5.3 18.9 8.1 22 12 22z" /><path d="M11.2 17.8a2.4 2.4 0 0 0 2.4-2.4c0-1.1-.7-2-1.4-2.8-.5.9-1 1.6-1 2.8" /></svg>
@@ -61,14 +61,26 @@ const IconImagePlus = () => (
     <line x1="19" y1="5" x2="19" y2="11" /><line x1="16" y1="8" x2="22" y2="8" />
   </svg>
 );
-const IconPerson = () => (
-  <svg {...S}><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5" /></svg>
-);
 const IconRefresh = () => (
   <svg {...S}><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></svg>
 );
 const IconCheck = () => (
   <svg {...S}><polyline points="20 6 9 17 4 12" /></svg>
+);
+const IconFlameF = () => (
+  <svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14c0 4.42 3.58 8 8 8s8-3.58 8-8C20 8.61 17.41 3.8 13.5.67zM11.71 19c-1.78 0-3.22-1.4-3.22-3.14 0-1.62 1.05-2.76 2.81-3.12 1.77-.36 3.6-1.21 4.62-2.58.39 1.29.59 2.65.59 4.04 0 2.65-2.15 4.8-4.8 4.8z"/></svg>
+);
+const IconPersonF = () => (
+  <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+);
+const IconImageF = () => (
+  <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+);
+const IconCrop = () => (
+  <svg {...S}><path d="M6 2v14a2 2 0 0 0 2 2h14" /><path d="M18 22V8a2 2 0 0 0-2-2H2" /></svg>
+);
+const IconCalendar = () => (
+  <svg {...S}><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
 );
 const IconUndo = () => (
   <svg {...S}><polyline points="9 14 4 9 9 4" /><path d="M20 20v-7a4 4 0 0 0-4-4H4" /></svg>
@@ -472,10 +484,10 @@ export default function App() {
 
   /* ---------- render helpers ---------- */
   const navItems: { tab: Tab; label: string; icon: React.ReactNode }[] = [
-    { tab: "feed", label: "Feed", icon: <IconFlame /> },
-    { tab: "wishlist", label: "Wishlist", icon: <IconHeart filled={tab === "wishlist" || tab === "detail"} /> },
-    { tab: "import", label: "Import", icon: <IconImagePlus /> },
-    { tab: "settings", label: "Settings", icon: <IconPerson /> },
+    { tab: "feed", label: "Feed", icon: <IconFlameF /> },
+    { tab: "wishlist", label: "Wishlist", icon: <IconHeart filled={true} /> },
+    { tab: "import", label: "Import", icon: <IconImageF /> },
+    { tab: "settings", label: "Settings", icon: <IconPersonF /> },
   ];
   const activeTab: Tab = tab === "detail" ? detailBack : tab;
 
@@ -544,24 +556,10 @@ export default function App() {
           </h1>
           <p className="onboard-sub">Collect poses you love, then line them up over your camera.</p>
 
-          {pinterestOpen && (
-            <div className="pinterest-panel">
-              <strong>Pinterest board import</strong>
-              <p>
-                Board import uses Pinterest's official API with OAuth sign-in — that arrives in
-                Phase 4. Poise never scrapes Pinterest. For now, add photos from this phone.
-              </p>
-              <input type="url" placeholder="Paste a Pinterest board URL (Phase 4)" disabled />
-            </div>
-          )}
-
           <button className="cta-pill" onClick={() => void importFromPicker()} disabled={busy || !loaded}>
             <span className="cta-circle"><IconHeart /></span>
             <span className="cta-label">{items.length ? "Add Photos" : "Get Started"}</span>
             <span className="cta-chevrons"><IconChevronsRight /></span>
-          </button>
-          <button className="text-btn" onClick={() => setPinterestOpen((v) => !v)}>
-            Import a Pinterest board
           </button>
           {notice && <p className="notice">{notice}</p>}
         </div>
@@ -592,7 +590,6 @@ export default function App() {
         <div className="scroll-area">
           <div className="hero-card">
             {detailItem.previewUrl ? <img src={detailItem.previewUrl} alt={`Pose ${num}`} draggable={false} /> : <div className="img-ph" />}
-            <span className="pose-badge">Pose {num}</span>
           </div>
 
           <h2 className="micro-heading">About this pose</h2>
@@ -600,35 +597,15 @@ export default function App() {
             Line this reference up over the native camera, lock it once it matches, then shoot with the camera's own shutter — the photo saves to your gallery as usual.
           </p>
 
-          <h2 className="micro-heading">Overlay defaults</h2>
-          <div className="setting-row">
-            <span>Opacity</span>
-            <span className="chip">{opacityPct}%</span>
-          </div>
-          <input
-            className="slider"
-            type="range"
-            min={0}
-            max={100}
-            value={opacityPct}
-            aria-label="Default overlay opacity"
-            style={{ background: `linear-gradient(90deg, var(--purple-hi) ${opacityPct}%, #3a3a3e ${opacityPct}%)` }}
-            onChange={(e) => onOpacity(Number(e.currentTarget.value))}
-          />
-          <div className="setting-row">
-            <span>Overlay permission</span>
-            <span className={granted ? "chip chip-green" : "chip chip-amber"}>{granted ? "Granted" : "Not granted"}</span>
-          </div>
-
           <h2 className="micro-heading">Sources &amp; details</h2>
           <div className="chip-row">
-            <span className="chip">{detailItem.sourceType === "share" ? "Shared to Poise" : "Local import"}</span>
-            <span className="chip">Aspect {detailItem.aspectRatio.toFixed(2)} : 1</span>
-            <span className="chip">Imported {fmtDate(detailItem.importedAt)}</span>
-            <span className="chip chip-status">{detailItem.status}</span>
+            <span className="chip"><IconImagePlus />{detailItem.sourceType === "share" ? "Shared to Poise" : "Local import"}</span>
+            <span className="chip"><IconCrop />Aspect {detailItem.aspectRatio.toFixed(2)} : 1</span>
+            <span className="chip"><IconCalendar />Imported {fmtDate(detailItem.importedAt)}</span>
+            <span className="chip chip-status"><IconHeart />{detailItem.status}</span>
           </div>
 
-          <div className="action-row">
+          <div className="action-row detail-actions">
             <button className="pill-btn pill-purple" disabled={busy} onClick={() => void recreate(detailItem)}>Recreate</button>
             <button
               className="pill-btn"
@@ -752,7 +729,7 @@ export default function App() {
     return (
       <main className="screen">
         <header className="detail-header">
-          <button className="circle-btn" aria-label="Back to feed" onClick={() => setTab("feed")}><IconChevronLeft /></button>
+          <span className="circle-btn ghost" aria-hidden="true" />
           <div className="detail-title">
             <h1>Wishlist</h1>
             <p>{wishlisted.length} saved pose{wishlisted.length === 1 ? "" : "s"}</p>
@@ -794,7 +771,7 @@ export default function App() {
     return (
       <main className="screen">
         <header className="detail-header">
-          <button className="circle-btn" aria-label="Back to feed" onClick={() => setTab("feed")}><IconChevronLeft /></button>
+          <span className="circle-btn ghost" aria-hidden="true" />
           <div className="detail-title">
             <h1>Import</h1>
             <p>Local library · {items.length} poses</p>
@@ -849,7 +826,7 @@ export default function App() {
   return (
     <main className="screen">
       <header className="detail-header">
-        <button className="circle-btn" aria-label="Back to feed" onClick={() => setTab("feed")}><IconChevronLeft /></button>
+        <span className="circle-btn ghost" aria-hidden="true" />
         <div className="detail-title">
           <h1>Settings</h1>
           <p>Poise · Gate 0 overlay</p>

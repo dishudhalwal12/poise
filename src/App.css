@@ -60,15 +60,15 @@ button:disabled {
 
 .onboard-cards {
   position: relative;
-  width: 304px;
+  width: 288px;
   height: 308px;
   margin-top: 64px;
 }
 
 .tilt-card {
   position: absolute;
-  width: 172px;
-  height: 258px;
+  width: 158px;
+  height: 238px;
   border-radius: var(--radius-onboard-card);
   overflow: hidden;
   background: var(--surface);
@@ -83,13 +83,13 @@ button:disabled {
 }
 
 .tilt-left {
-  left: 4px;
+  left: 10px;
   top: 20px;
   transform: rotate(-10deg);
 }
 
 .tilt-right {
-  right: 0;
+  right: 10px;
   top: 38px;
   transform: rotate(8deg);
   z-index: 2;
@@ -233,8 +233,8 @@ button:disabled {
 }
 
 .cta-chevrons svg {
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 24px;
 }
 
 .text-btn {
@@ -653,7 +653,7 @@ button:disabled {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 10px 20px 24px;
+  padding: 10px 20px calc(var(--safe-bottom) + 84px);
 }
 
 .micro-heading {
@@ -682,7 +682,7 @@ button:disabled {
   overflow: hidden;
   background: var(--surface);
   box-shadow: var(--shadow-card);
-  height: min(30dvh, 262px);
+  height: min(42dvh, 340px);
 }
 
 .hero-card > img {
@@ -972,6 +972,37 @@ button:disabled {
   bottom: calc(var(--safe-bottom) + 158px);
   z-index: 30;
   margin: 0;
+}
+
+.chip svg {
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+}
+
+.circle-btn.ghost {
+  visibility: hidden;
+}
+
+.detail-actions {
+  margin-top: 24px;
+  margin-bottom: 32px;
+}
+
+.grid-card::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 46%;
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.55));
+  pointer-events: none;
+}
+
+.grid-card-label,
+.grid-chip {
+  z-index: 1;
 }
 
 .diag {
