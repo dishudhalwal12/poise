@@ -14,24 +14,37 @@ import 'package:sensors_plus/sensors_plus.dart';
 import '../../core/constants/pose_constants.dart';
 import '../../core/theme/poise_theme.dart';
 import '../../core/utils/pose_angle_math.dart';
+import '../../core/utils/pose_detection_frame.dart';
 import '../../core/utils/pose_ml_service.dart';
 import '../../providers/captured_shot_provider.dart';
+import '../../providers/pose_deck_provider.dart';
 import '../../widgets/match_score_badge.dart';
 import '../../widgets/pose_silhouette_view.dart';
+import '../../widgets/pose_skeleton_painter.dart';
 import '../../widgets/tilt_level_indicator.dart';
 import '../leaderboard/publish_match_sheet.dart';
 
-/// Feature 2: Live Pose Matcher Camera & Tilt Leveler.
+/// Live Pose Matcher Camera & Tilt Leveler.
 ///
-/// Overlays either a community [PoseTemplate] or a local gallery photo at
-/// adjustable opacity over the live camera stream. Runs ML Kit pose detection
-/// (`stream` / `base`) with an `_isBusy` lock and 180ms throttle, monitors
-/// accelerometer tilt at 100ms, and triggers a green tick + haptic pulse when
-/// match >= 85% for 3 consecutive frames.
+/// Overlays a community [PoseTemplate], a teammate-flow [DeckPoseItem], or a
+/// local gallery photo at adjustable opacity over the live camera stream. Runs
+/// ML Kit pose detection (`stream` / `base`) with an `_isBusy` lock and 180ms
+/// throttle, monitors accelerometer tilt at 100ms, and triggers a green tick +
+/// haptic pulse when match >= 85% for 3 consecutive frames (and phone is level
+/// when an accelerometer is present).
 class PoseCameraScreen extends ConsumerStatefulWidget {
-  const PoseCameraScreen({super.key, this.template});
+  const PoseCameraScreen({
+    super.key,
+    this.template,
+    this.deckItem,
+    this.initialOpacity,
+    this.onCaptured,
+  });
 
   final PoseTemplate? template;
+  final DeckPoseItem? deckItem;
+  final double? initialOpacity;
+  final VoidCallback? onCaptured;
 
   @override
   ConsumerState<PoseCameraScreen> createState() => _PoseCameraScreenState();
@@ -54,7 +67,9 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
   int? _activeTemplateId;
   late String _activeTitle;
   late Map<String, double> _targetAngles;
-  double _overlayOpacity = 0.42;
+  late double _overlayOpacity;
+  String? _referenceWarning;
+  bool _isExtractingRef = false;
 
   // Live ML Kit pose matching state.
   bool _isBusy = false;
@@ -62,6 +77,8 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
   double _matchScore = 0;
   final _debouncer = PoseMatchDebouncer();
   String? _coachingHint;
+  PoseDetectionFrame? _liveFrame;
+  bool _showSkeleton = true;
 
   // Accelerometer tilt state (throttled to 100ms).
   StreamSubscription<AccelerometerEvent>? _accelSub;
@@ -75,14 +92,89 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _activeTemplateId = widget.template?.id;
-    _activeTitle = widget.template?.title ?? 'Freeform Pose';
-    _targetAngles = widget.template != null
-        ? PoseAngleMath.parseAnglesJson(widget.template!.anglesJson)
-        : PoseAngleMath.parseAnglesJson(
-            PoseConstants.defaultStandingAnglesJson(),
-          );
+    _overlayOpacity = (widget.initialOpacity ?? 0.45).clamp(0.10, 0.80);
+
+    final deckItem = widget.deckItem;
+    if (deckItem != null) {
+      _activeTemplateId = deckItem.templateId;
+      _localOverlayBytes = deckItem.localBytes;
+      _activeTitle = deckItem.category != null
+          ? 'Recreate · ${deckItem.category}'
+          : 'Recreate Pose';
+      final parsed = deckItem.anglesJson != null
+          ? PoseAngleMath.parseAnglesJson(deckItem.anglesJson!)
+          : const <String, double>{};
+      if (parsed.isNotEmpty) {
+        _targetAngles = parsed;
+      } else {
+        _targetAngles = PoseAngleMath.parseAnglesJson(
+          PoseConstants.defaultStandingAnglesJson(),
+        );
+        // Extract real 8-joint angles for local deck photos on mobile.
+        if (!kIsWeb &&
+            PoseMlService.isSupported &&
+            deckItem.localFilePath != null) {
+          unawaited(_extractAnglesForDeckItem(deckItem));
+        }
+      }
+    } else {
+      _activeTemplateId = widget.template?.id;
+      _activeTitle = widget.template?.title ?? 'Freeform Pose';
+      _targetAngles = widget.template != null
+          ? PoseAngleMath.parseAnglesJson(widget.template!.anglesJson)
+          : PoseAngleMath.parseAnglesJson(
+              PoseConstants.defaultStandingAnglesJson(),
+            );
+    }
     _startTiltSensor();
+  }
+
+  Future<void> _extractAnglesForDeckItem(DeckPoseItem item) async {
+    setState(() {
+      _isExtractingRef = true;
+      _referenceWarning = null;
+    });
+    try {
+      final anglesJson = await PoseMlService.extractAnglesOrNullFromFile(
+        item.localFilePath!,
+      );
+      if (!mounted) return;
+      if (anglesJson == null) {
+        setState(() {
+          _isExtractingRef = false;
+          _referenceWarning =
+              'No person detected in this reference photo — visual overlay only.';
+        });
+        return;
+      }
+      final parsed = PoseAngleMath.parseAnglesJson(anglesJson);
+      if (parsed.isEmpty) {
+        setState(() {
+          _isExtractingRef = false;
+          _referenceWarning =
+              'Could not measure confident joints — visual overlay only.';
+        });
+        return;
+      }
+      ref
+          .read(poseDeckProvider.notifier)
+          .updateExtractedAngles(
+            item.id,
+            anglesJson,
+          );
+      _debouncer.reset();
+      setState(() {
+        _isExtractingRef = false;
+        _targetAngles = parsed;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isExtractingRef = false;
+        _referenceWarning =
+            'Reference pose analysis skipped — visual overlay still active.';
+      });
+    }
   }
 
   @override
@@ -231,20 +323,22 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
     try {
       final camera = _cameras[_selectedCameraIndex];
       final bytes = _concatenatePlanes(image.planes);
-      final detectedAngles = await PoseMlService.detectAnglesFromCameraFrame(
+      final frame = await PoseMlService.detectFrameFromCameraFrame(
         bytes: bytes,
         width: image.width,
         height: image.height,
         bytesPerRow: image.planes.first.bytesPerRow,
         rotationDegrees: camera.sensorOrientation,
         rawFormat: image.format.raw as int,
+        isFrontCamera: camera.lensDirection == CameraLensDirection.front,
       );
 
       if (!mounted) return;
 
-      if (detectedAngles == null) {
+      if (frame == null || frame.angles.isEmpty) {
         _debouncer.reset();
         setState(() {
+          _liveFrame = frame;
           _matchScore = 0;
           _coachingHint = 'Step into frame so all joints are visible';
         });
@@ -253,19 +347,23 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
 
       final score = PoseAngleMath.computeMatchScore(
         target: _targetAngles,
-        detected: detectedAngles,
+        detected: frame.angles,
       );
       final hint = PoseAngleMath.coachingHint(
         target: _targetAngles,
-        detected: detectedAngles,
+        detected: frame.angles,
       );
 
       final justLocked = _debouncer.update(score);
-      if (justLocked) {
+      final isLevelNow = !_sensorAvailable || _tiltDegrees.abs() <= 3.0;
+      if (justLocked && isLevelNow) {
         await HapticFeedback.heavyImpact();
+      } else if (justLocked) {
+        await HapticFeedback.lightImpact();
       }
 
       setState(() {
+        _liveFrame = frame;
         _matchScore = score;
         _coachingHint = hint;
       });
@@ -377,6 +475,7 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
       );
 
       ref.read(capturedShotsProvider.notifier).addShot(shot);
+      widget.onCaptured?.call();
       await HapticFeedback.mediumImpact();
 
       if (!mounted) return;
@@ -527,15 +626,16 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
   }
 
   Widget _buildOverlayReference() {
+    final remoteUrl = widget.deckItem?.imageUrl ?? widget.template?.imageUrl;
     final child = _localOverlayBytes != null
         ? Image.memory(_localOverlayBytes!, fit: BoxFit.contain)
-        : widget.template != null
+        : remoteUrl != null && remoteUrl.isNotEmpty
         ? PoseSilhouetteView(
-            imageUrl: widget.template!.imageUrl,
+            imageUrl: remoteUrl,
             fit: BoxFit.contain,
             accentColor: _debouncer.isLocked
                 ? PoiseColors.success
-                : PoiseColors.accent,
+                : PoiseColors.purpleHi,
           )
         : const SizedBox.shrink();
 
@@ -544,10 +644,14 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
     );
   }
 
+  bool get _isFullyLocked =>
+      _debouncer.isLocked && (!_sensorAvailable || _tiltDegrees.abs() <= 3.0);
+
   @override
   Widget build(BuildContext context) {
     final controller = _cameraController;
     final hasCameraReady = controller != null && controller.value.isInitialized;
+    final fullyLocked = _isFullyLocked;
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -574,7 +678,57 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
           else if (hasCameraReady) ...[
             Center(child: CameraPreview(controller)),
             Positioned.fill(child: _buildOverlayReference()),
+            if (_showSkeleton && _liveFrame != null)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    painter: PoseSkeletonPainter(
+                      frame: _liveFrame!,
+                      targetAngles: _targetAngles,
+                    ),
+                  ),
+                ),
+              ),
           ],
+
+          // Prominent animated Green Tick when pose is locked AND phone is level.
+          if (_permissionExplained && hasCameraReady)
+            IgnorePointer(
+              child: Center(
+                child: AnimatedScale(
+                  scale: fullyLocked ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutBack,
+                  child: AnimatedOpacity(
+                    opacity: fullyLocked ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 200),
+                    child: Container(
+                      width: 108,
+                      height: 108,
+                      decoration: BoxDecoration(
+                        color: PoiseColors.success.withValues(alpha: 0.24),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: PoiseColors.success,
+                          width: 3.5,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: PoiseColors.success.withValues(alpha: 0.55),
+                            blurRadius: 28,
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.check_rounded,
+                        color: PoiseColors.success,
+                        size: 62,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
 
           // Top bar & live HUD.
           if (_permissionExplained)
@@ -633,12 +787,64 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
                       ],
                     ),
                     const SizedBox(height: 12),
+                    if (_isExtractingRef)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        margin: const EdgeInsets.only(bottom: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: PoiseColors.border),
+                        ),
+                        child: const Text(
+                          'Extracting reference pose angles...',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      )
+                    else if (_referenceWarning != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        margin: const EdgeInsets.only(bottom: 8),
+                        decoration: BoxDecoration(
+                          color: PoiseColors.warning.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: PoiseColors.warning.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Text(
+                          _referenceWarning!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: PoiseColors.warning,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
                     if (PoseMlService.isSupported)
                       MatchScoreBadge(
                         scorePercent: _matchScore,
                         consecutiveFrames: _debouncer.consecutiveFrames,
-                        isLocked: _debouncer.isLocked,
-                        hint: _coachingHint,
+                        isLocked:
+                            _debouncer.isLocked &&
+                            (!_sensorAvailable || _tiltDegrees.abs() <= 3.0),
+                        hint:
+                            _debouncer.isLocked &&
+                                _sensorAvailable &&
+                                _tiltDegrees.abs() > 3.0
+                            ? 'Pose locked — level phone within ±3°'
+                            : _coachingHint,
                       )
                     else
                       Container(
@@ -660,10 +866,57 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
                           ),
                         ),
                       ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     TiltLevelIndicator(
                       tiltDegrees: _tiltDegrees,
                       isAvailable: _sensorAvailable,
+                    ),
+                    const SizedBox(height: 8),
+                    GestureDetector(
+                      onTap: () =>
+                          setState(() => _showSkeleton = !_showSkeleton),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _showSkeleton
+                              ? PoiseColors.success.withValues(alpha: 0.22)
+                              : Colors.black.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: _showSkeleton
+                                ? PoiseColors.success
+                                : Colors.white24,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.accessibility_new_rounded,
+                              size: 14,
+                              color: _showSkeleton
+                                  ? PoiseColors.success
+                                  : Colors.white70,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              _showSkeleton
+                                  ? 'AI Skeleton ON'
+                                  : 'AI Skeleton OFF',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: _showSkeleton
+                                    ? PoiseColors.success
+                                    : Colors.white70,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -703,10 +956,10 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
                           const SizedBox(width: 8),
                           Expanded(
                             child: Slider(
-                              value: _overlayOpacity,
-                              min: 0.05,
-                              max: 0.85,
-                              activeColor: PoiseColors.accent,
+                              value: _overlayOpacity.clamp(0.10, 0.80),
+                              min: 0.10,
+                              max: 0.80,
+                              activeColor: PoiseColors.purpleHi,
                               inactiveColor: Colors.white24,
                               onChanged: (v) =>
                                   setState(() => _overlayOpacity = v),
@@ -736,7 +989,7 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             border: Border.all(
-                              color: _debouncer.isLocked
+                              color: fullyLocked
                                   ? PoiseColors.success
                                   : Colors.white,
                               width: 4,
@@ -748,9 +1001,9 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
                               shape: BoxShape.circle,
                               color: _isCapturing
                                   ? PoiseColors.inkMuted
-                                  : _debouncer.isLocked
+                                  : fullyLocked
                                   ? PoiseColors.success
-                                  : PoiseColors.accent,
+                                  : PoiseColors.purpleHi,
                             ),
                             child: _isCapturing
                                 ? const Padding(
@@ -760,7 +1013,7 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
                                       color: Colors.black,
                                     ),
                                   )
-                                : _debouncer.isLocked
+                                : fullyLocked
                                 ? const Icon(
                                     Icons.check_rounded,
                                     color: Colors.black,

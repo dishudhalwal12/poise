@@ -6,6 +6,7 @@ import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
 
 import '../constants/pose_constants.dart';
 import 'pose_angle_math.dart';
+import 'pose_detection_frame.dart';
 
 /// Native Android/iOS ML Kit Pose Detection service.
 ///
@@ -60,6 +61,30 @@ class PoseMlService {
     required int bytesPerRow,
     required int rotationDegrees,
     required int rawFormat,
+    bool isFrontCamera = false,
+  }) async {
+    final frame = await detectFrameFromCameraFrame(
+      bytes: bytes,
+      width: width,
+      height: height,
+      bytesPerRow: bytesPerRow,
+      rotationDegrees: rotationDegrees,
+      rawFormat: rawFormat,
+      isFrontCamera: isFrontCamera,
+    );
+    return frame?.angles;
+  }
+
+  /// Processes a single camera frame and returns both the 8 measured joint
+  /// angles AND normalized landmarks for rendering the live skeleton overlay.
+  static Future<PoseDetectionFrame?> detectFrameFromCameraFrame({
+    required Uint8List bytes,
+    required int width,
+    required int height,
+    required int bytesPerRow,
+    required int rotationDegrees,
+    required int rawFormat,
+    bool isFrontCamera = false,
   }) async {
     if (!isSupported) return null;
 
@@ -90,8 +115,18 @@ class PoseMlService {
     final poses = await detector.processImage(inputImage);
     if (poses.isEmpty) return null;
 
-    final angles = _extractEightAngles(poses.first);
-    return angles.isEmpty ? null : angles;
+    final pose = poses.first;
+    final angles = _extractEightAngles(pose);
+    final landmarks = _extractNormalizedLandmarks(
+      pose,
+      rawWidth: width.toDouble(),
+      rawHeight: height.toDouble(),
+      rotationDegrees: rotationDegrees,
+      isFrontCamera: isFrontCamera,
+    );
+
+    if (angles.isEmpty && landmarks.isEmpty) return null;
+    return PoseDetectionFrame(angles: angles, landmarks: landmarks);
   }
 
   static Future<void> disposeStreamDetector() async {
@@ -100,6 +135,62 @@ class PoseMlService {
     if (detector != null) {
       await detector.close();
     }
+  }
+
+  static Map<String, DetectedJointPoint> _extractNormalizedLandmarks(
+    Pose pose, {
+    required double rawWidth,
+    required double rawHeight,
+    required int rotationDegrees,
+    required bool isFrontCamera,
+  }) {
+    final isRotated = rotationDegrees == 90 || rotationDegrees == 270;
+    final normW = (isRotated ? rawHeight : rawWidth).clamp(
+      1.0,
+      double.infinity,
+    );
+    final normH = (isRotated ? rawWidth : rawHeight).clamp(
+      1.0,
+      double.infinity,
+    );
+
+    final map = <String, DetectedJointPoint>{};
+    const types = <String, PoseLandmarkType>{
+      'nose': PoseLandmarkType.nose,
+      'leftShoulder': PoseLandmarkType.leftShoulder,
+      'rightShoulder': PoseLandmarkType.rightShoulder,
+      'leftElbow': PoseLandmarkType.leftElbow,
+      'rightElbow': PoseLandmarkType.rightElbow,
+      'leftWrist': PoseLandmarkType.leftWrist,
+      'rightWrist': PoseLandmarkType.rightWrist,
+      'leftHip': PoseLandmarkType.leftHip,
+      'rightHip': PoseLandmarkType.rightHip,
+      'leftKnee': PoseLandmarkType.leftKnee,
+      'rightKnee': PoseLandmarkType.rightKnee,
+      'leftAnkle': PoseLandmarkType.leftAnkle,
+      'rightAnkle': PoseLandmarkType.rightAnkle,
+    };
+
+    for (final entry in types.entries) {
+      final lm = pose.landmarks[entry.value];
+      if (lm == null || lm.likelihood < PoseConstants.minLandmarkLikelihood) {
+        continue;
+      }
+      var nx = (lm.x / normW).clamp(0.0, 1.0);
+      final ny = (lm.y / normH).clamp(0.0, 1.0);
+      if (isFrontCamera) {
+        nx = 1.0 - nx;
+      }
+      if (nx.isFinite && ny.isFinite) {
+        map[entry.key] = DetectedJointPoint(
+          x: nx,
+          y: ny,
+          likelihood: lm.likelihood,
+        );
+      }
+    }
+
+    return map;
   }
 
   static Map<String, double> _extractEightAngles(Pose pose) {

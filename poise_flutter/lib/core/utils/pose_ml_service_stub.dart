@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../constants/pose_constants.dart';
+import 'pose_detection_frame.dart';
 
 /// Web/unsupported platform implementation that keeps the Serverpod App Studio
 /// preview running cleanly without crashing on native ML Kit plugins.
@@ -26,6 +27,20 @@ class PoseMlService {
     required int bytesPerRow,
     required int rotationDegrees,
     required int rawFormat,
+    bool isFrontCamera = false,
+  }) async {
+    return null;
+  }
+
+  /// Returns `null` on web (no live ML Kit skeleton landmarks).
+  static Future<PoseDetectionFrame?> detectFrameFromCameraFrame({
+    required Uint8List bytes,
+    required int width,
+    required int height,
+    required int bytesPerRow,
+    required int rotationDegrees,
+    required int rawFormat,
+    bool isFrontCamera = false,
   }) async {
     return null;
   }
