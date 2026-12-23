@@ -63,6 +63,22 @@ For the signed release build, drop a `keystore.properties` next to `src-tauri/ge
 
 Run the frontend on its own with `npm run dev`, and check the Rust side with `cargo check --manifest-path src-tauri/Cargo.toml`.
 
+For iOS, the same Tauri commands run against a Swift plugin
+(`plugins/tauri-plugin-poise/ios/`). On a Mac with Xcode, a simulator
+build needs no signing identity:
+
+```bash
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+npx tauri ios init --ci   # once; the generated project is committed
+npx tauri ios build --target aarch64-sim --debug
+```
+
+The iOS side covers the picker, previews and the SQLite library. The
+overlay and camera handoff stay Android-only because iOS has no system
+overlay API. A physical iPhone build additionally needs a signing team
+set in Xcode (or `APPLE_DEVELOPMENT_TEAM`) and Developer Mode enabled
+on the phone.
+
 ## Where things live
 
 ```
@@ -89,6 +105,7 @@ This is a working pre-1.0 build, `0.1.0`. Done so far:
 - [x] Native overlay proof of concept, verified on the API 35 emulator (`GATE0_REPORT.md`)
 - [x] Local library, swipe feed, wishlist, sharesheet intake, SQLite persistence
 - [x] Signed 6.5 MB release APK, verified on the emulator after installing release (not just debug)
+- [x] iOS simulator launch. The app builds with `tauri ios` and runs on the iPhone 18 Pro Max simulator (iOS 27.3); picker, SQLite and previews are implemented in Swift, overlay and camera handoff report Android-only on iOS
 - [ ] Physical Galaxy S23 pass. The emulator uses AOSP Camera; Samsung Camera behaviour, One UI version and the exact resolved component still need a real device (`GATE0_REPORT.md` Gate 0B)
 - [ ] Pinch-to-scale on real hardware. Drag and the other overlay controls are verified; automated multi-touch input is blocked on the emulator, so pinch still needs a two-finger test on a phone
 - [ ] Pinterest board import. When it lands it will use Pinterest's official API with OAuth sign-in. There will be no scraping, and a shared Pinterest link today just gets a polite explanation

@@ -12,6 +12,8 @@ use tauri::plugin::TauriPlugin;
 use tauri::plugin::PluginHandle;
 #[cfg(target_os = "android")]
 const PLUGIN_IDENTIFIER: &str = "app.tauri.poise";
+#[cfg(target_os = "ios")]
+tauri::ios_plugin_binding!(init_plugin_poise);
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -200,6 +202,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R, Option<serde_json::Value>> {
         .setup(|app, _api| {
             #[cfg(target_os = "android")]
             let handle = _api.register_android_plugin(PLUGIN_IDENTIFIER, "PoisePlugin")?;
+            #[cfg(target_os = "ios")]
+            let handle = _api.register_ios_plugin(init_plugin_poise)?;
             app.manage(Poise {
                 #[cfg(not(mobile))]
                 _marker: std::marker::PhantomData::<fn() -> R>,
