@@ -24,7 +24,7 @@ Only one phone in the group needs Poise installed. Everyone else just sends phot
 
 ## Download
 
-Grab the current build from [Releases](https://github.com/dishudhalwal12/poise/releases/latest). The APK is about 6.5 MB, arm64 only (Galaxy S23 class hardware and newer), and signed with the project's own release key, so later builds update in place.
+Grab the current build from [Releases](https://github.com/dishudhalwal12/poise/releases/latest). The APK is about 6.6 MB, arm64 only (Galaxy S23 class hardware and newer), and signed with the project's own release key, so later builds update in place.
 
 To install it:
 

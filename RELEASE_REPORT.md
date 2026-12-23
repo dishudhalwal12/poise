@@ -3,8 +3,8 @@
 **Deliverable:** `/Users/dishu/Downloads/Poise-release-arm64.apk`
 (copy of `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk`)
 
-- **Size:** 6,542,559 bytes (6.5 MB) — down from the 253 MB debug APK
-- **SHA-256:** `9239845810bbe2962ead7c724eff438a495895e22c129e23b26c160c140c8e56`
+- **Size:** 6,600,511 bytes (6.6 MB) — down from the 253 MB debug APK
+- **SHA-256:** `b5e6c44c9c7f45bbe85a1d26b7ccfdf5d7da5f8d373f3e28d697b6aa37285626`
 - **ABI:** `arm64-v8a` only (`native-code: 'arm64-v8a'`; release build was
   `--target aarch64` only, no armv7/x86/x86_64 bundled)
 - **Package:** `com.poise.app` v0.1.0 (versionCode 1000, minSdk 24, targetSdk 37)
@@ -31,16 +31,16 @@
 | Entry | Bytes |
 |---|---|
 | `lib/arm64-v8a/libtauri_app_lib.so` | 4,588,016 |
-| `classes.dex` | 2,387,892 |
-| `resources.arsc` | 543,468 |
+| `classes.dex` | 2,387,908 |
+| `resources.arsc` | 543,880 |
 | `kotlin/kotlin.kotlin_builtins` | 29,399 |
-| `res/o-.png` | 15,864 |
-| `res/RJ.png` | 11,935 |
+| `res/as.png` (new launcher icon) | 26,366 |
+| `res/Lf.png` | 18,967 |
 | `META-INF/FastDoubleParser-LICENSE` | 11,358 |
 | `META-INF/androidx/lifecycle/lifecycle-common/LICENSE.txt` | 10,175 |
 | `META-INF/androidx/annotation/annotation/LICENSE.txt` | 10,175 |
 | `AndroidManifest.xml` | 9,044 |
-| **Total uncompressed** | **8,083,078** (677 files; APK file is 6,542,559 bytes compressed) |
+| **Total uncompressed** | **8,140,696** (683 files; APK file is 6,600,511 bytes compressed) |
 
 ## Signing (secrets never in git)
 
@@ -62,7 +62,7 @@ Copy it (and the properties backup) somewhere safe, e.g. a password manager.
 
 ## Release-build verification on `poise_api35` (Gate 3 rule)
 
-Debug build uninstalled, signed release installed (`adb install`, Success):
+Debug build uninstalled, signed release installed (`adb install`, Success). The final v0.1.0 asset was rebuilt once more after the logo/icon change (same signing key) and reinstalled/launched cleanly:
 
 1. **Launches cleanly** — `am start` Complete, no FATAL/AndroidRuntime
    reflection crash in logcat (R8 keeps worked).
