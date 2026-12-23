@@ -1,0 +1,71 @@
+/* Poise design tokens — sampled from inspiration.webp.
+   See DESIGN_TOKENS.md for pixel evidence for every value. */
+:root {
+  /* Surfaces */
+  --bg: #1f2125;
+  --bg-deep: #131315;
+  --surface: #232327;
+  --surface-2: #2a2a2e;
+  --surface-chip: #1f2125;
+
+  /* Onboarding warm rust gradient (sampled stops) */
+  --onboard-gradient: linear-gradient(
+    180deg,
+    #9c2f12 0%,
+    #8e2a13 22%,
+    #702619 42%,
+    #48231f 62%,
+    #2c2022 80%,
+    #1f2125 100%
+  );
+  --glow-rust: rgba(124, 39, 17, 0.55);
+
+  /* Accents (sampled) */
+  --accent-coral: #e85b22;
+  --red-orange: #e63e0b;
+  --red-orange-hi: #f04e00;
+  --red-orange-lo: #d93808;
+  --purple: #7b32c8;
+  --purple-hi: #8b3dde;
+  --purple-lo: #7b32c8;
+  --green: #72a632;
+  --green-hi: #86b337;
+  --green-lo: #6fa02e;
+  --badge-red: #dc3508;
+  --badge-blue: #2b89f3;
+  --badge-purple: #8237cd;
+  --status-green: #40d648;
+
+  /* Text */
+  --text: #ffffff;
+  --text-body: #ededef;
+  --muted: #9a989c;
+  --faint: #7c7c82;
+
+  /* Lines / translucency */
+  --hairline: rgba(255, 255, 255, 0.12);
+  --badge-bg: rgba(8, 8, 10, 0.55);
+  --pill-bg: rgba(35, 35, 39, 0.82);
+
+  /* Geometry */
+  --radius-card: 28px;
+  --radius-onboard-card: 26px;
+  --radius-pill: 9999px;
+  --action-circle: 60px;
+  --topbar-circle: 42px;
+  --topbar-circle-sm: 40px;
+  --cta-circle: 48px;
+  --cta-height: 64px;
+  --badge-circle: 34px;
+
+  /* Type */
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+
+  /* Shadows */
+  --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-soft: 0 6px 20px rgba(0, 0, 0, 0.35);
+
+  /* Safe areas */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}

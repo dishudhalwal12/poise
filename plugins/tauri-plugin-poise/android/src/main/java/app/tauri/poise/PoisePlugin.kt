@@ -18,6 +18,38 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import org.json.JSONArray
+import org.json.JSONObject
+
+@InvokeArg
+class GetPreviewsArgs {
+    var paths: List<String> = emptyList()
+}
+
+@InvokeArg
+class UpsertItemArgs {
+    var id: String = ""
+    var sourceType: String = "local"
+    var sourceId: String = ""
+    var imagePath: String = ""
+    var thumbnailPath: String = ""
+    var aspectRatio: Double = 1.0
+    var status: String = "pending"
+    var importedAt: Long = 0
+    var lastActionAt: Long = 0
+    var shuffleBatchId: String = ""
+    var queuePosition: Int = 0
+}
+
+@InvokeArg
+class DeleteItemArgs {
+    var id: String = ""
+}
+
+@InvokeArg
+class SetOpacityArgs {
+    var opacity: Double = 0.5
+}
 
 @InvokeArg
 class StartOverlayArgs {
@@ -244,6 +276,248 @@ class PoisePlugin(private val activity: Activity) : Plugin(activity) {
         extra.put("targetSdk", activity.applicationInfo.targetSdkVersion)
         extra.put("deviceSdk", Build.VERSION.SDK_INT)
         invoke.resolve(OverlayDiagnostics.toJSObject(extra))
+    }
+
+    // ---------- Phase 3: library picker / previews / DB / shares ----------
+
+    private val db: PoiseDatabase by lazy { PoiseDatabase(activity.applicationContext) }
+    private val pendingShares = mutableListOf<JSONObject>()
+
+    @Command
+    fun pickMultipleImages(invoke: Invoke) {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                type = "image/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivityForResult(invoke, intent, "onPickMultipleResult")
+        } catch (e: Exception) {
+            invoke.reject(e.message, null, e)
+        }
+    }
+
+    @ActivityCallback
+    fun onPickMultipleResult(invoke: Invoke, result: ActivityResult) {
+        val uris = mutableListOf<Uri>()
+        result.data?.let { data ->
+            data.clipData?.let { clip ->
+                for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { uris.add(it) }
+            }
+            if (uris.isEmpty()) data.data?.let { uris.add(it) }
+        }
+        if (result.resultCode != Activity.RESULT_OK || uris.isEmpty()) {
+            val out = JSObject()
+            out.put("cancelled", true)
+            out.put("items", JSONArray())
+            out.put("importedCount", 0)
+            out.put("duplicateCount", 0)
+            invoke.resolve(out)
+            return
+        }
+        Thread {
+            try {
+                val items = JSONArray()
+                var duplicates = 0
+                var firstError: String? = null
+                for (uri in uris) {
+                    try {
+                        val stored = ImageUtils.storeImageFromUri(activity, uri)
+                        if (stored.duplicate) duplicates++
+                        items.put(storedToJson(stored, "local"))
+                    } catch (e: Exception) {
+                        if (firstError == null) firstError = e.message
+                    }
+                }
+                val out = JSObject()
+                out.put("cancelled", false)
+                out.put("items", items)
+                out.put("importedCount", items.length())
+                out.put("duplicateCount", duplicates)
+                if (firstError != null) out.put("firstError", firstError)
+                activity.runOnUiThread { invoke.resolve(out) }
+            } catch (e: Exception) {
+                activity.runOnUiThread { invoke.reject(e.message, null, e) }
+            }
+        }.start()
+    }
+
+    private fun storedToJson(stored: ImageUtils.StoredImage, sourceType: String): JSONObject {
+        val o = JSONObject()
+        o.put("id", stored.id)
+        o.put("sourceType", sourceType)
+        o.put("sourceId", stored.id)
+        o.put("imagePath", stored.imageFile.absolutePath)
+        o.put("thumbnailPath", stored.thumbnailFile.absolutePath)
+        o.put("width", stored.width)
+        o.put("height", stored.height)
+        o.put("aspectRatio", stored.aspectRatio)
+        o.put("duplicate", stored.duplicate)
+        return o
+    }
+
+    @Command
+    fun getPreviews(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(GetPreviewsArgs::class.java)
+            Thread {
+                try {
+                    val previews = JSONArray()
+                    for (path in args.paths) {
+                        val url = ImageUtils.previewDataUrlForFile(path)
+                        if (url != null) {
+                            val o = JSONObject()
+                            o.put("path", path)
+                            o.put("dataUrl", url)
+                            previews.put(o)
+                        }
+                    }
+                    val out = JSObject()
+                    out.put("previews", previews)
+                    activity.runOnUiThread { invoke.resolve(out) }
+                } catch (e: Exception) {
+                    activity.runOnUiThread { invoke.reject(e.message, null, e) }
+                }
+            }.start()
+        } catch (e: Exception) {
+            invoke.reject(e.message, null, e)
+        }
+    }
+
+    @Command
+    fun dbLoadState(invoke: Invoke) {
+        try { invoke.resolve(db.loadState()) } catch (e: Exception) { invoke.reject(e.message, null, e) }
+    }
+
+    @Command
+    fun dbUpsertItem(invoke: Invoke) {
+        try {
+            val a = invoke.parseArgs(UpsertItemArgs::class.java)
+            val o = JSONObject()
+            o.put("id", a.id); o.put("sourceType", a.sourceType); o.put("sourceId", a.sourceId)
+            o.put("imagePath", a.imagePath); o.put("thumbnailPath", a.thumbnailPath)
+            o.put("aspectRatio", a.aspectRatio); o.put("status", a.status)
+            o.put("importedAt", a.importedAt); o.put("lastActionAt", a.lastActionAt)
+            o.put("shuffleBatchId", a.shuffleBatchId); o.put("queuePosition", a.queuePosition)
+            db.upsertItem(o)
+            val out = JSObject(); out.put("saved", true); out.put("id", a.id)
+            invoke.resolve(out)
+        } catch (e: Exception) { invoke.reject(e.message, null, e) }
+    }
+
+    @Command
+    fun dbDeleteItem(invoke: Invoke) {
+        try {
+            val a = invoke.parseArgs(DeleteItemArgs::class.java)
+            db.deleteItem(a.id)
+            val out = JSObject(); out.put("deleted", true); out.put("id", a.id)
+            invoke.resolve(out)
+        } catch (e: Exception) { invoke.reject(e.message, null, e) }
+    }
+
+    @Command
+    fun dbClearAll(invoke: Invoke) {
+        try {
+            db.clearAll()
+            // Clear local content = metadata + stored image files (PRD DATA-05).
+            try { java.io.File(activity.filesDir, "library").deleteRecursively() } catch (_: Exception) {}
+            val out = JSObject(); out.put("cleared", true)
+            invoke.resolve(out)
+        } catch (e: Exception) { invoke.reject(e.message, null, e) }
+    }
+
+    @Command
+    fun dbSetOverlayOpacity(invoke: Invoke) {
+        try {
+            val a = invoke.parseArgs(SetOpacityArgs::class.java)
+            db.setOverlayOpacity(a.opacity)
+            val out = JSObject(); out.put("saved", true); out.put("opacity", a.opacity)
+            invoke.resolve(out)
+        } catch (e: Exception) { invoke.reject(e.message, null, e) }
+    }
+
+    @Command
+    fun getPendingShares(invoke: Invoke) {
+        val shares = JSONArray()
+        synchronized(pendingShares) {
+            for (s in pendingShares) shares.put(s)
+            pendingShares.clear()
+        }
+        val out = JSObject()
+        out.put("shares", shares)
+        invoke.resolve(out)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShareIntent(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun streamUrisFrom(intent: Intent): List<Uri> {
+        // Senders variously put streams in EXTRA_STREAM, intent.data, or
+        // ClipData (the latter two also carry the URI grant). Collect all.
+        val collected = linkedSetOf<Uri>()
+        intent.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { collected.add(it) }
+        }
+        if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            intent.data?.let { collected.add(it) }
+        }
+        val fromExtra = when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val uri = if (Build.VERSION.SDK_INT >= 33) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                listOfNotNull(uri)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val list = if (Build.VERSION.SDK_INT >= 33) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                list ?: emptyList()
+            }
+            else -> emptyList()
+        }
+        collected.addAll(fromExtra)
+        return collected.toList()
+    }
+
+    private fun handleShareIntent(intent: Intent) {
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
+        val uris = streamUrisFrom(intent)
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+        // Copy immediately on a background thread while the sender's
+        // temporary URI grants are valid (IMP-10).
+        Thread {
+            try {
+                for (uri in uris) {
+                    try {
+                        val stored = ImageUtils.storeImageFromUri(activity, uri)
+                        val o = storedToJson(stored, "share")
+                        o.put("kind", "image")
+                        synchronized(pendingShares) { pendingShares.add(o) }
+                    } catch (e: Exception) {
+                        android.util.Log.e("PoiseShare", "copy failed for $uri", e)
+                        val err = JSONObject()
+                        err.put("kind", "error")
+                        err.put("message", e.message ?: e.javaClass.simpleName)
+                        synchronized(pendingShares) { pendingShares.add(err) }
+                    }
+                }
+                if (!text.isNullOrBlank()) {
+                    val o = JSONObject()
+                    o.put("kind", "text")
+                    o.put("text", text)
+                    synchronized(pendingShares) { pendingShares.add(o) }
+                }
+            } catch (_: Exception) {
+            }
+        }.start()
     }
 
     // ---------- lifecycle: revoked-permission cleanup ----------

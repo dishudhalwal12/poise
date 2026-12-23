@@ -374,7 +374,13 @@ class OverlayService : Service() {
         val metrics = resources.displayMetrics
         var w = (metrics.widthPixels * 0.82).toInt().coerceAtLeast(dp(200))
         var h = (w / aspect.coerceAtLeast(0.05)).toInt()
-        val maxH = (metrics.heightPixels * 0.58).toInt()
+        // Phase 3 height fix: cap the TOTAL initial window (image + pill)
+        // to ~52% of screen height (45–55% band) centred in the upper-middle
+        // preview-safe zone, so on the S23 the camera's bottom controls
+        // (zoom pills, mode strip, shutter) start completely outside the
+        // overlay bounds. Pinch can still grow it afterwards by user choice.
+        val maxWindowH = (metrics.heightPixels * 0.52).toInt()
+        val maxH = (maxWindowH - controlsFullPx - rootPaddingPx).coerceAtLeast(dp(160))
         if (h > maxH) {
             h = maxH
             w = (h * aspect).toInt()

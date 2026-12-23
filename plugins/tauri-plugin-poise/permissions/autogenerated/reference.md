@@ -1,6 +1,6 @@
 ## Default Permission
 
-Poise Gate 0: allow local image pick, overlay permission/session, still-image camera launch and diagnostics on Android.
+Poise: local image pick (single/multi), overlay permission/session, still-image camera, diagnostics, SQLite library state, previews and Sharesheet intake.
 
 #### This default permission set includes the following:
 
@@ -11,6 +11,14 @@ Poise Gate 0: allow local image pick, overlay permission/session, still-image ca
 - `allow-stop-overlay-session`
 - `allow-launch-still-image-camera`
 - `allow-get-last-diagnostics`
+- `allow-pick-multiple-images`
+- `allow-get-previews`
+- `allow-db-load-state`
+- `allow-db-upsert-item`
+- `allow-db-delete-item`
+- `allow-db-clear-all`
+- `allow-db-set-overlay-opacity`
+- `allow-get-pending-shares`
 
 ## Permission Table
 
@@ -50,6 +58,136 @@ Denies the check_overlay_permission command without any pre-configured scope.
 <tr>
 <td>
 
+`poise:allow-db-clear-all`
+
+</td>
+<td>
+
+Enables the db_clear_all command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poise:deny-db-clear-all`
+
+</td>
+<td>
+
+Denies the db_clear_all command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poise:allow-db-delete-item`
+
+</td>
+<td>
+
+Enables the db_delete_item command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poise:deny-db-delete-item`
+
+</td>
+<td>
+
+Denies the db_delete_item command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poise:allow-db-load-state`
+
+</td>
+<td>
+
+Enables the db_load_state command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poise:deny-db-load-state`
+
+</td>
+<td>
+
+Denies the db_load_state command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poise:allow-db-set-overlay-opacity`
+
+</td>
+<td>
+
+Enables the db_set_overlay_opacity command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poise:deny-db-set-overlay-opacity`
+
+</td>
+<td>
+
+Denies the db_set_overlay_opacity command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poise:allow-db-upsert-item`
+
+</td>
+<td>
+
+Enables the db_upsert_item command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poise:deny-db-upsert-item`
+
+</td>
+<td>
+
+Denies the db_upsert_item command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `poise:allow-get-last-diagnostics`
 
 </td>
@@ -69,6 +207,58 @@ Enables the get_last_diagnostics command without any pre-configured scope.
 <td>
 
 Denies the get_last_diagnostics command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poise:allow-get-pending-shares`
+
+</td>
+<td>
+
+Enables the get_pending_shares command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poise:deny-get-pending-shares`
+
+</td>
+<td>
+
+Denies the get_pending_shares command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poise:allow-get-previews`
+
+</td>
+<td>
+
+Enables the get_previews command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poise:deny-get-previews`
+
+</td>
+<td>
+
+Denies the get_previews command without any pre-configured scope.
 
 </td>
 </tr>
@@ -121,6 +311,32 @@ Enables the pick_local_image command without any pre-configured scope.
 <td>
 
 Denies the pick_local_image command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poise:allow-pick-multiple-images`
+
+</td>
+<td>
+
+Enables the pick_multiple_images command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poise:deny-pick-multiple-images`
+
+</td>
+<td>
+
+Denies the pick_multiple_images command without any pre-configured scope.
 
 </td>
 </tr>

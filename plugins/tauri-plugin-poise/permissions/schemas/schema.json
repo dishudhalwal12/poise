@@ -307,6 +307,66 @@
           "markdownDescription": "Denies the check_overlay_permission command without any pre-configured scope."
         },
         {
+          "description": "Enables the db_clear_all command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-db-clear-all",
+          "markdownDescription": "Enables the db_clear_all command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the db_clear_all command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-db-clear-all",
+          "markdownDescription": "Denies the db_clear_all command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the db_delete_item command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-db-delete-item",
+          "markdownDescription": "Enables the db_delete_item command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the db_delete_item command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-db-delete-item",
+          "markdownDescription": "Denies the db_delete_item command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the db_load_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-db-load-state",
+          "markdownDescription": "Enables the db_load_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the db_load_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-db-load-state",
+          "markdownDescription": "Denies the db_load_state command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the db_set_overlay_opacity command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-db-set-overlay-opacity",
+          "markdownDescription": "Enables the db_set_overlay_opacity command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the db_set_overlay_opacity command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-db-set-overlay-opacity",
+          "markdownDescription": "Denies the db_set_overlay_opacity command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the db_upsert_item command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-db-upsert-item",
+          "markdownDescription": "Enables the db_upsert_item command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the db_upsert_item command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-db-upsert-item",
+          "markdownDescription": "Denies the db_upsert_item command without any pre-configured scope."
+        },
+        {
           "description": "Enables the get_last_diagnostics command without any pre-configured scope.",
           "type": "string",
           "const": "allow-get-last-diagnostics",
@@ -317,6 +377,30 @@
           "type": "string",
           "const": "deny-get-last-diagnostics",
           "markdownDescription": "Denies the get_last_diagnostics command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_pending_shares command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-pending-shares",
+          "markdownDescription": "Enables the get_pending_shares command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_pending_shares command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-pending-shares",
+          "markdownDescription": "Denies the get_pending_shares command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_previews command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-previews",
+          "markdownDescription": "Enables the get_previews command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_previews command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-previews",
+          "markdownDescription": "Denies the get_previews command without any pre-configured scope."
         },
         {
           "description": "Enables the launch_still_image_camera command without any pre-configured scope.",
@@ -341,6 +425,18 @@
           "type": "string",
           "const": "deny-pick-local-image",
           "markdownDescription": "Denies the pick_local_image command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pick_multiple_images command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pick-multiple-images",
+          "markdownDescription": "Enables the pick_multiple_images command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pick_multiple_images command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pick-multiple-images",
+          "markdownDescription": "Denies the pick_multiple_images command without any pre-configured scope."
         },
         {
           "description": "Enables the request_overlay_permission command without any pre-configured scope.",
@@ -379,10 +475,10 @@
           "markdownDescription": "Denies the stop_overlay_session command without any pre-configured scope."
         },
         {
-          "description": "Poise Gate 0: allow local image pick, overlay permission/session, still-image camera launch and diagnostics on Android.\n#### This default permission set includes:\n\n- `allow-pick-local-image`\n- `allow-check-overlay-permission`\n- `allow-request-overlay-permission`\n- `allow-start-overlay-session`\n- `allow-stop-overlay-session`\n- `allow-launch-still-image-camera`\n- `allow-get-last-diagnostics`",
+          "description": "Poise: local image pick (single/multi), overlay permission/session, still-image camera, diagnostics, SQLite library state, previews and Sharesheet intake.\n#### This default permission set includes:\n\n- `allow-pick-local-image`\n- `allow-check-overlay-permission`\n- `allow-request-overlay-permission`\n- `allow-start-overlay-session`\n- `allow-stop-overlay-session`\n- `allow-launch-still-image-camera`\n- `allow-get-last-diagnostics`\n- `allow-pick-multiple-images`\n- `allow-get-previews`\n- `allow-db-load-state`\n- `allow-db-upsert-item`\n- `allow-db-delete-item`\n- `allow-db-clear-all`\n- `allow-db-set-overlay-opacity`\n- `allow-get-pending-shares`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Poise Gate 0: allow local image pick, overlay permission/session, still-image camera launch and diagnostics on Android.\n#### This default permission set includes:\n\n- `allow-pick-local-image`\n- `allow-check-overlay-permission`\n- `allow-request-overlay-permission`\n- `allow-start-overlay-session`\n- `allow-stop-overlay-session`\n- `allow-launch-still-image-camera`\n- `allow-get-last-diagnostics`"
+          "markdownDescription": "Poise: local image pick (single/multi), overlay permission/session, still-image camera, diagnostics, SQLite library state, previews and Sharesheet intake.\n#### This default permission set includes:\n\n- `allow-pick-local-image`\n- `allow-check-overlay-permission`\n- `allow-request-overlay-permission`\n- `allow-start-overlay-session`\n- `allow-stop-overlay-session`\n- `allow-launch-still-image-camera`\n- `allow-get-last-diagnostics`\n- `allow-pick-multiple-images`\n- `allow-get-previews`\n- `allow-db-load-state`\n- `allow-db-upsert-item`\n- `allow-db-delete-item`\n- `allow-db-clear-all`\n- `allow-db-set-overlay-opacity`\n- `allow-get-pending-shares`"
         }
       ]
     }

@@ -1,32 +1,293 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import onboardingLeft from "./assets/onboarding-left.jpg";
+import onboardingRight from "./assets/onboarding-right.jpg";
 import {
   checkOverlayPermission,
+  dbClearAll,
+  dbLoadState,
+  dbSetOverlayOpacity,
+  dbUpsertItem,
   getLastDiagnostics,
+  getPendingShares,
+  getPreviews,
   launchStillImageCamera,
-  pickLocalImage,
+  pickMultipleImages,
   requestOverlayPermission,
   startOverlaySession,
   stopOverlaySession,
   type Diagnostics,
-  type PickedImage,
+  type PhotoItem,
+  type PhotoStatus,
 } from "./poise";
 import "./App.css";
+
+/* ---------------- icons (inline SVG, stroke 2) ---------------- */
+const S = {
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 2,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  viewBox: "0 0 24 24",
+};
+const IconX = () => (
+  <svg {...S}><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+);
+const IconCamera = () => (
+  <svg {...S}><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg>
+);
+const IconHeart = ({ filled = true }: { filled?: boolean }) => (
+  <svg viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+  </svg>
+);
+const IconPlus = () => (
+  <svg {...S}><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+);
+const IconChevronLeft = () => (
+  <svg {...S}><polyline points="15 18 9 12 15 6" /></svg>
+);
+const IconChevronsRight = () => (
+  <svg {...S}><polyline points="13 6 19 12 13 18" opacity=".45" /><polyline points="9 6 15 12 9 18" opacity=".75" /><polyline points="5 6 11 12 5 18" /></svg>
+);
+const IconFlame = () => (
+  <svg {...S}><path d="M12 22c3.9 0 6.5-2.6 6.5-6.2 0-2.7-1.7-5-3.2-6.5-1.3-1.3-2.5-3.1-2.5-6.1-2.9 1.6-4.7 4.4-4.7 7.1-.9-.4-1.6-1.1-2-2.2-.5 1.3-.8 2.7-.8 4.1C5.3 18.9 8.1 22 12 22z" /><path d="M11.2 17.8a2.4 2.4 0 0 0 2.4-2.4c0-1.1-.7-2-1.4-2.8-.5.9-1 1.6-1 2.8" /></svg>
+);
+const IconImagePlus = () => (
+  <svg {...S}>
+    <rect x="3" y="3" width="18" height="18" rx="3" />
+    <circle cx="8.5" cy="8.5" r="1.6" />
+    <polyline points="21 15 16 10 5 21" />
+    <line x1="19" y1="5" x2="19" y2="11" /><line x1="16" y1="8" x2="22" y2="8" />
+  </svg>
+);
+const IconPerson = () => (
+  <svg {...S}><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5" /></svg>
+);
+const IconRefresh = () => (
+  <svg {...S}><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></svg>
+);
+const IconCheck = () => (
+  <svg {...S}><polyline points="20 6 9 17 4 12" /></svg>
+);
+const IconUndo = () => (
+  <svg {...S}><polyline points="9 14 4 9 9 4" /><path d="M20 20v-7a4 4 0 0 0-4-4H4" /></svg>
+);
+
+type Tab = "onboarding" | "feed" | "wishlist" | "import" | "settings" | "detail";
+
+interface UndoSnap {
+  item: PhotoItem;
+}
 
 function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
+function fmtDate(ts: number) {
+  try {
+    return new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  } catch {
+    return "";
+  }
+}
 
 export default function App() {
-  const [picked, setPicked] = useState<PickedImage | null>(null);
+  const [tab, setTab] = useState<Tab>("onboarding");
+  const [items, setItems] = useState<PhotoItem[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detailBack, setDetailBack] = useState<Tab>("wishlist");
   const [granted, setGranted] = useState<boolean | null>(null);
-  const [opacity, setOpacity] = useState(50); // percent, default 50%
+  const [opacityPct, setOpacityPct] = useState(50);
   const [diag, setDiag] = useState<Diagnostics | null>(null);
-  const [log, setLog] = useState<string[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; undo?: UndoSnap } | null>(null);
+  const [drag, setDrag] = useState<{ dx: number; dy: number } | null>(null);
+  const [pinterestOpen, setPinterestOpen] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [busy, setBusy] = useState(false);
+  const dragStart = useRef<{ x: number; y: number; id: number } | null>(null);
+  const itemsRef = useRef<PhotoItem[]>([]);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+  const toastTimer = useRef<number | undefined>(undefined);
   const mounted = useRef(true);
 
-  const say = useCallback((line: string) => {
-    setLog((prev) => [`${new Date().toLocaleTimeString()}  ${line}`, ...prev].slice(0, 40));
+  const noticeTimer = useRef<number | undefined>(undefined);
+  const say = useCallback((msg: string) => {
+    setNotice(msg);
+    window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setNotice(null), 4500);
+  }, []);
+  const showToast = useCallback((msg: string, undo?: UndoSnap) => {
+    setToast({ msg, undo });
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 6000);
+  }, []);
+
+  /* ---------- persistence ---------- */
+  const persist = useCallback(async (item: PhotoItem) => {
+    try {
+      await dbUpsertItem(item);
+    } catch {
+      /* desktop dev / unavailable DB: in-memory only */
+    }
+  }, []);
+
+  const loadPreviews = useCallback(async (list: PhotoItem[]) => {
+    const paths = [...new Set(list.map((i) => i.thumbnailPath).filter(Boolean))];
+    if (!paths.length) return;
+    try {
+      const { previews } = await getPreviews(paths);
+      const byPath = new Map(previews.map((p) => [p.path, p.dataUrl]));
+      setItems((prev) =>
+        prev.map((i) => (byPath.has(i.thumbnailPath) ? { ...i, previewUrl: byPath.get(i.thumbnailPath) } : i)),
+      );
+    } catch {
+      /* previews unavailable (desktop) */
+    }
+  }, []);
+
+  const applyItems = useCallback(
+    (next: PhotoItem[]) => {
+      itemsRef.current = next;
+      setItems(next);
+      void loadPreviews(next);
+    },
+    [loadPreviews],
+  );
+
+  const mutate = useCallback(
+    async (id: string, patch: Partial<PhotoItem>, opts?: { toast?: string; undoable?: boolean }) => {
+      const cur = itemsRef.current;
+      const prev = cur.find((i) => i.id === id);
+      if (!prev) return;
+      const patched = { ...prev, ...patch, lastActionAt: Date.now() };
+      const next = cur.map((i) => (i.id === id ? patched : i));
+      itemsRef.current = next;
+      setItems(next);
+      void persist(patched);
+      if (opts?.toast) showToast(opts.toast, opts?.undoable ? { item: prev } : undefined);
+    },
+    [persist, showToast],
+  );
+
+  /* ---------- derived deck ---------- */
+  const pending = useMemo(
+    () => items.filter((i) => i.status === "pending").sort((a, b) => a.queuePosition - b.queuePosition),
+    [items],
+  );
+  const current = pending[0];
+  const batchItems = useMemo(() => {
+    if (!current) return [];
+    return items
+      .filter((i) => i.shuffleBatchId === current.shuffleBatchId)
+      .sort((a, b) => a.queuePosition - b.queuePosition);
+  }, [items, current]);
+  const poseIndex = current ? batchItems.findIndex((i) => i.id === current.id) + 1 : 0;
+  const wishlisted = useMemo(() => items.filter((i) => i.status === "wishlisted"), [items]);
+  const rejectedCount = items.filter((i) => i.status === "rejected").length;
+
+  const poseNumberFor = useCallback(
+    (item: PhotoItem) => {
+      const sorted = items
+        .filter((i) => i.shuffleBatchId === item.shuffleBatchId)
+        .sort((a, b) => a.queuePosition - b.queuePosition);
+      return sorted.findIndex((i) => i.id === item.id) + 1 || item.queuePosition + 1;
+    },
+    [items],
+  );
+
+  /* ---------- import / shares ---------- */
+  const addStoredItems = useCallback(
+    async (stored: { id: string; sourceType: PhotoItem["sourceType"]; sourceId: string; imagePath: string; thumbnailPath: string; aspectRatio: number; duplicate?: boolean }[], sourceLabel: string) => {
+      let added = 0;
+      let dups = 0;
+      const cur = itemsRef.current;
+      const byId = new Map(cur.map((i) => [i.id, i]));
+      const batchId =
+        cur.filter((i) => i.status === "pending").sort((a, b) => b.queuePosition - a.queuePosition)[0]
+          ?.shuffleBatchId ?? String(Date.now());
+      let nextPos =
+        cur.filter((i) => i.shuffleBatchId === batchId).reduce((m, i) => Math.max(m, i.queuePosition), -1) + 1;
+      const next = [...cur];
+      const now = Date.now();
+      const addedItems: PhotoItem[] = [];
+      for (const s of stored) {
+        if (byId.has(s.id) || s.duplicate) { dups++; continue; }
+        const item: PhotoItem = {
+          id: s.id, sourceType: s.sourceType, sourceId: s.sourceId,
+          imagePath: s.imagePath, thumbnailPath: s.thumbnailPath,
+          aspectRatio: s.aspectRatio || 1, status: "pending",
+          importedAt: now + added, lastActionAt: now + added,
+          shuffleBatchId: batchId, queuePosition: nextPos++,
+        };
+        next.push(item); byId.set(s.id, item); added++; addedItems.push(item);
+      }
+      itemsRef.current = next;
+      setItems(next);
+      for (const it of addedItems) void persist(it);
+      if (addedItems.length) void loadPreviews(next);
+      if (added > 0) say(`Imported ${added} photo${added === 1 ? "" : "s"}${sourceLabel}${dups ? ` · ${dups} already in library` : ""}`);
+      else if (dups > 0) say(`All ${dups} selected photo${dups === 1 ? "" : "s"} already in your library`);
+      return added;
+    },
+    [loadPreviews, persist, say],
+  );
+
+  const pollShares = useCallback(async () => {
+    try {
+      const { shares } = await getPendingShares();
+      if (!shares.length) return;
+      const images = shares.filter((s) => s.kind === "image");
+      const texts = shares.filter((s) => s.kind === "text");
+      if (images.length) {
+        await addStoredItems(images, " via Sharesheet");
+        setTab("feed");
+      }
+      for (const er of shares.filter((sh) => sh.kind === "error")) {
+        if (er.kind === "error") say(`Shared photo could not be read: ${er.message ?? "unknown error"}`);
+      }
+      for (const t of texts) {
+        if (t.kind !== "text") continue;
+        if (/https?:\/\//i.test(t.text)) {
+          say("Shared link received. Pinterest board import uses the official API/OAuth and arrives in Phase 4 — add the photos locally for now.");
+        } else {
+          say(`Shared text received: ${t.text.slice(0, 120)}`);
+        }
+      }
+    } catch {
+      /* sharesheet unavailable (desktop) */
+    }
+  }, [addStoredItems, say]);
+
+  const importFromPicker = useCallback(async () => {
+    setBusy(true);
+    try {
+      const res = await pickMultipleImages();
+      if (res.cancelled) {
+        say("Image pick cancelled");
+        return;
+      }
+      const added = await addStoredItems(res.items, "");
+      if (added > 0) setTab("feed");
+    } catch (e) {
+      say(`Import failed: ${String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }, [addStoredItems, say]);
+
+  /* ---------- permission / diagnostics / recreate ---------- */
+  const refreshPermission = useCallback(async () => {
+    try {
+      const p = await checkOverlayPermission();
+      if (mounted.current) setGranted(p.granted);
+      return p.granted;
+    } catch {
+      return false;
+    }
   }, []);
 
   const refreshDiag = useCallback(async () => {
@@ -34,212 +295,642 @@ export default function App() {
       const d = await getLastDiagnostics();
       if (mounted.current) setDiag(d);
       return d;
-    } catch (e) {
-      say(`diagnostics error: ${String(e)}`);
+    } catch {
       return null;
     }
-  }, [say]);
+  }, []);
 
-  const refreshPermission = useCallback(async () => {
+  const recreate = useCallback(
+    async (item: PhotoItem) => {
+      setBusy(true);
+      try {
+        let ok = await refreshPermission();
+        if (!ok) {
+          say("Overlay permission needed — opening Settings. Grant “Display over other apps” for Poise, then tap Recreate again.");
+          const p = await requestOverlayPermission();
+          setGranted(p.granted);
+          ok = p.granted;
+          if (!ok) return;
+        }
+        await startOverlaySession(item.imagePath, opacityPct / 100);
+        let d = await refreshDiag();
+        for (let i = 0; d && !d.overlayAttached && i < 60; i++) {
+          await sleep(50);
+          d = await refreshDiag();
+        }
+        if (!d?.overlayAttached) throw new Error(`Overlay did not attach. ${JSON.stringify(d)}`);
+        const cam = await launchStillImageCamera();
+        showToast(`Camera open · ${cam.resolvedComponent}`);
+        await mutate(item.id, { status: "recreate_selected" });
+        void refreshDiag();
+      } catch (e) {
+        say(`Recreate failed: ${String(e)}`);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [mutate, opacityPct, refreshDiag, refreshPermission, say, showToast],
+  );
+
+  /* ---------- actions ---------- */
+  const doReject = useCallback(
+    (item: PhotoItem) => void mutate(item.id, { status: "rejected" }, { toast: "Rejected — out of the active feed", undoable: true }),
+    [mutate],
+  );
+  const doWishlist = useCallback(
+    (item: PhotoItem) => void mutate(item.id, { status: "wishlisted" }, { toast: "Saved to Wishlist", undoable: true }),
+    [mutate],
+  );
+  const doUndo = useCallback(() => {
+    const u = toast?.undo;
+    setToast(null);
+    if (!u) return;
+    const restored = { ...u.item, lastActionAt: Date.now() };
+    const nextU = itemsRef.current.map((i) => (i.id === u.item.id ? restored : i));
+    itemsRef.current = nextU;
+    setItems(nextU);
+    void persist(restored);
+    showToast("Undone");
+  }, [persist, showToast, toast]);
+
+  const newShuffledPass = useCallback(async () => {
+    const now = Date.now();
+    const batchId = String(now);
+    const eligible = itemsRef.current.filter((i) => i.status === "recreated" || i.status === "recreate_selected");
+    const shuffled = [...eligible].sort(() => Math.random() - 0.5);
+    const next = itemsRef.current.map((i) => {
+      const pos = shuffled.findIndex((s) => s.id === i.id);
+      return pos >= 0 ? { ...i, status: "pending" as PhotoStatus, shuffleBatchId: batchId, queuePosition: pos, lastActionAt: now } : i;
+    });
+    itemsRef.current = next;
+    setItems(next);
+    for (const i of next) if (shuffled.some((s) => s.id === i.id)) void persist(i);
+    say(shuffled.length ? `New shuffled pass: ${shuffled.length} pose${shuffled.length === 1 ? "" : "s"}` : "No poses to reshuffle — import more photos");
+    if (shuffled.length) setTab("feed");
+  }, [items, persist, say]);
+
+  const restoreRejected = useCallback(async () => {
+    const now = Date.now();
+    const batchId = String(now);
+    const rej = itemsRef.current.filter((i) => i.status === "rejected").sort(() => Math.random() - 0.5);
+    const next = itemsRef.current.map((i) => {
+      const pos = rej.findIndex((s) => s.id === i.id);
+      return pos >= 0 ? { ...i, status: "pending" as PhotoStatus, shuffleBatchId: batchId, queuePosition: 1000 + pos, lastActionAt: now } : i;
+    });
+    itemsRef.current = next;
+    setItems(next);
+    for (const i of next) if (rej.some((s) => s.id === i.id)) void persist(i);
+    say(`Restored ${rej.length} rejected pose${rej.length === 1 ? "" : "s"} to the feed`);
+  }, [items, persist, say]);
+
+  const clearLibrary = useCallback(async () => {
     try {
-      const p = await checkOverlayPermission();
-      if (mounted.current) setGranted(p.granted);
-      return p.granted;
-    } catch (e) {
-      say(`permission check error: ${String(e)}`);
-      return false;
+      await dbClearAll();
+    } catch {
+      /* ignore */
     }
+    itemsRef.current = [];
+    setItems([]);
+    setConfirmClear(false);
+    setTab("onboarding");
+    say("Local library cleared");
   }, [say]);
 
-  // Initial state + clean resume: whenever Poise returns to the foreground
-  // (e.g. back from the overlay-permission Settings screen), re-check both.
+  /* ---------- lifecycle ---------- */
   useEffect(() => {
     mounted.current = true;
-    void refreshPermission();
-    void refreshDiag();
+    (async () => {
+      try {
+        const state = await dbLoadState();
+        if (!mounted.current) return;
+        const list = (state.items ?? []).map((i) => ({ ...i }));
+        setOpacityPct(Math.round((state.overlayOpacity ?? 0.5) * 100));
+        applyItems(list);
+        setLoaded(true);
+        setTab(list.length ? "feed" : "onboarding");
+      } catch {
+        if (mounted.current) setLoaded(true);
+      }
+      void refreshPermission();
+      void refreshDiag();
+      void pollShares();
+    })();
     const onFocus = () => {
       void refreshPermission();
       void refreshDiag();
+      void pollShares();
     };
     const onVis = () => {
       if (document.visibilityState === "visible") onFocus();
     };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVis);
+    // Sharesheet copies finish asynchronously on the native side; a light
+    // interval poll catches them even if the copy completes after the
+    // resume-focus poll already ran.
+    const shareTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void pollShares();
+    }, 3000);
     return () => {
       mounted.current = false;
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVis);
+      window.clearInterval(shareTimer);
     };
-  }, [refreshDiag, refreshPermission]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  async function act(label: string, fn: () => Promise<void>) {
-    setBusy(true);
-    try {
-      await fn();
-    } catch (e) {
-      say(`${label} FAILED: ${String(e)}`);
-    } finally {
-      setBusy(false);
-      void refreshDiag();
-    }
+  const onOpacity = (pct: number) => {
+    setOpacityPct(pct);
+    void dbSetOverlayOpacity(pct / 100).catch(() => undefined);
+  };
+
+  /* ---------- swipe gestures ---------- */
+  const onCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!current || busy) return;
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    dragStart.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    setDrag({ dx: 0, dy: 0 });
+  };
+  const onCardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s = dragStart.current;
+    if (!s || s.id !== e.pointerId) return;
+    setDrag({ dx: e.clientX - s.x, dy: e.clientY - s.y });
+  };
+  const endCardDrag = (_e: React.PointerEvent<HTMLDivElement>) => {
+    const s = dragStart.current;
+    dragStart.current = null;
+    if (!s || !current || !drag) return;
+    const { dx, dy } = drag;
+    setDrag(null);
+    const TH = 105;
+    if (dy < -TH) void recreate(current);
+    else if (dx < -TH) doReject(current);
+    else if (dx > TH) doWishlist(current);
+  };
+  const dragProgress = drag ? Math.min(1, Math.max(Math.abs(drag.dx), Math.abs(drag.dy)) / 105) : 0;
+
+  /* ---------- render helpers ---------- */
+  const navItems: { tab: Tab; label: string; icon: React.ReactNode }[] = [
+    { tab: "feed", label: "Feed", icon: <IconFlame /> },
+    { tab: "wishlist", label: "Wishlist", icon: <IconHeart filled={tab === "wishlist" || tab === "detail"} /> },
+    { tab: "import", label: "Import", icon: <IconImagePlus /> },
+    { tab: "settings", label: "Settings", icon: <IconPerson /> },
+  ];
+  const activeTab: Tab = tab === "detail" ? detailBack : tab;
+
+  const bottomNav = (
+    <nav className="bottom-nav" aria-label="Primary">
+      {navItems.map((n) => (
+        <button
+          key={n.tab}
+          className={activeTab === n.tab ? "nav-btn active" : "nav-btn"}
+          aria-label={n.label}
+          aria-current={activeTab === n.tab ? "page" : undefined}
+          onClick={() => {
+            setTab(n.tab);
+            setNotice(null);
+          }}
+        >
+          <span className="nav-icon">{n.icon}</span>
+        </button>
+      ))}
+    </nav>
+  );
+
+  const undoToast = toast && (
+    <div className="undo-toast" role="status">
+      <span>{toast.msg}</span>
+      {toast.undo && (
+        <button onClick={doUndo} aria-label="Undo">
+          <span className="undo-icon"><IconUndo /></span> Undo
+        </button>
+      )}
+    </div>
+  );
+
+  /* ================= ONBOARDING ================= */
+  if (tab === "onboarding") {
+    return (
+      <main className="screen onboarding">
+        <div className="onboard-top">
+          <div className="wordmark">Poise</div>
+          <div className="onboard-cards">
+            <div className="tilt-card tilt-left">
+              <img src={onboardingLeft} alt="Sample pose reference" draggable={false} />
+              <div className="tilt-card-label">
+                <strong>Pose #1</strong>
+                <small>Local import</small>
+              </div>
+            </div>
+            <div className="tilt-card tilt-right">
+              <img src={onboardingRight} alt="Sample pose reference" draggable={false} />
+              <div className="tilt-card-label">
+                <strong>Pose #2</strong>
+                <small>Local import</small>
+              </div>
+            </div>
+            <span className="float-badge badge-purple" aria-hidden><IconCamera /></span>
+            <span className="float-badge badge-blue" aria-hidden><IconImagePlus /></span>
+            <span className="float-badge badge-red" aria-hidden><IconHeart /></span>
+          </div>
+        </div>
+
+        <div className="onboard-bottom">
+          <h1 className="onboard-headline">
+            Frame Your
+            <br />
+            <span className="accent">Perfect</span> Pose
+          </h1>
+          <p className="onboard-sub">Collect poses you love, then line them up over your camera.</p>
+
+          {pinterestOpen && (
+            <div className="pinterest-panel">
+              <strong>Pinterest board import</strong>
+              <p>
+                Board import uses Pinterest's official API with OAuth sign-in — that arrives in
+                Phase 4. Poise never scrapes Pinterest. For now, add photos from this phone.
+              </p>
+              <input type="url" placeholder="Paste a Pinterest board URL (Phase 4)" disabled />
+            </div>
+          )}
+
+          <button className="cta-pill" onClick={() => void importFromPicker()} disabled={busy || !loaded}>
+            <span className="cta-circle"><IconHeart /></span>
+            <span className="cta-label">{items.length ? "Add Photos" : "Get Started"}</span>
+            <span className="cta-chevrons"><IconChevronsRight /></span>
+          </button>
+          <button className="text-btn" onClick={() => setPinterestOpen((v) => !v)}>
+            Import a Pinterest board
+          </button>
+          {notice && <p className="notice">{notice}</p>}
+        </div>
+      </main>
+    );
   }
 
-  const onPick = () =>
-    act("pick", async () => {
-      const img = await pickLocalImage();
-      if (img.cancelled) {
-        say("Image pick cancelled");
-        return;
-      }
-      setPicked(img);
-      say(
-        `Picked ${img.width}x${img.height} (aspect ${img.aspectRatio?.toFixed(3)}), copied ${img.copiedBytes} bytes → ${img.imagePath}`,
-      );
-    });
-
-  const onRequestPermission = () =>
-    act("request permission", async () => {
-      say("Opening overlay-permission Settings for com.poise.app …");
-      const p = await requestOverlayPermission();
-      setGranted(p.granted);
-      say(`Overlay permission after Settings: ${p.granted ? "GRANTED" : "not granted"}`);
-    });
-
-  const onStartAndCamera = () =>
-    act("start overlay", async () => {
-      if (!picked?.imagePath) throw new Error("Pick an image first");
-      const ok = await refreshPermission();
-      if (!ok) {
-        say("Overlay permission missing — opening Settings instead of starting.");
-        const p = await requestOverlayPermission();
-        setGranted(p.granted);
-        if (!p.granted) return;
-      }
-      await startOverlaySession(picked.imagePath, opacity / 100);
-      say("startOverlaySession sent — waiting for overlay to attach …");
-      // Attach-and-show BEFORE launching the camera (Gate 0 ordering):
-      // poll diagnostics until the FGS has added the window.
-      let d = await refreshDiag();
-      for (let i = 0; d && !d.overlayAttached && i < 60; i++) {
-        await sleep(50);
-        d = await refreshDiag();
-      }
-      if (!d?.overlayAttached) {
-        throw new Error(
-          `Overlay did not attach within 3s. Diagnostics: ${JSON.stringify(d)}`,
-        );
-      }
-      say(
-        `Overlay attached ${d.windowWidthPx}x${d.windowHeightPx} type=${d.windowTypeName} flags=${d.windowFlagsHex} (${d.windowFlagNames}) windowAlpha=${d.windowAlpha} imageAlpha=${d.imageAlpha}`,
-      );
-      const cam = await launchStillImageCamera();
-      say(`Camera launched: ${cam.action} → ${cam.resolvedComponent}`);
-      void refreshDiag();
-    });
-
-  const onStop = () =>
-    act("stop overlay", async () => {
-      await stopOverlaySession();
-      say("stopOverlaySession sent");
-      await sleep(300);
-      await refreshDiag();
-    });
-
-  return (
-    <main className="gate0">
-      <h1>Poise — Gate 0 overlay proof of concept</h1>
-      <p className="sub">
-        Minimal native-overlay test only. No feed, no Pinterest, no in-app camera.
-      </p>
-
-      <section className="card">
-        <h2>1 · Reference image</h2>
-        <button disabled={busy} onClick={onPick}>
-          Pick local image (system picker)
-        </button>
-        {picked && !picked.cancelled ? (
-          <div className="picked">
-            {picked.previewDataUrl && <img src={picked.previewDataUrl} alt="Picked reference" />}
-            <div>
-              <div>
-                {picked.width} × {picked.height} · aspect {picked.aspectRatio?.toFixed(3)} ·{" "}
-                {picked.copiedBytes} bytes copied to app-private storage
-              </div>
-              <div className="mono">{picked.imagePath}</div>
-            </div>
+  /* ================= DETAIL ================= */
+  const detailItem = detailId ? items.find((i) => i.id === detailId) : undefined;
+  if (tab === "detail" && detailItem) {
+    const num = poseNumberFor(detailItem);
+    return (
+      <main className="screen">
+        <header className="detail-header">
+          <button className="circle-btn" aria-label="Back" onClick={() => setTab(detailBack)}><IconChevronLeft /></button>
+          <div className="detail-title">
+            <h1>
+              Pose #{num}
+              <span className={granted ? "verified-badge ok" : "verified-badge"} title={granted ? "Overlay ready" : "Overlay permission needed"}>
+                <IconCheck />
+              </span>
+            </h1>
+            <p>{detailItem.status === "wishlisted" ? "Saved to Wishlist" : `Status · ${detailItem.status}`} · {detailItem.sourceType === "share" ? "Shared to Poise" : "Local import"}</p>
           </div>
-        ) : (
-          <p className="muted">No image picked yet.</p>
-        )}
-      </section>
+          <button className="circle-btn" aria-label="Recreate now" disabled={busy} onClick={() => void recreate(detailItem)}><IconCamera /></button>
+        </header>
 
-      <section className="card">
-        <h2>2 · Overlay permission</h2>
-        <p>
-          Status:{" "}
-          <strong className={granted ? "ok" : "bad"}>
-            {granted === null ? "…" : granted ? "GRANTED" : "NOT GRANTED"}
-          </strong>{" "}
-          <span className="muted">(Settings.canDrawOverlays)</span>
-        </p>
-        <div className="row">
-          <button disabled={busy} onClick={() => void act("check permission", async () => void (await refreshPermission()))}>
-            Check permission
-          </button>
-          <button disabled={busy} onClick={onRequestPermission}>
-            Request overlay permission…
-          </button>
-        </div>
-        <p className="muted">
-          Poise needs “Display over other apps” so the reference stays visible over the native
-          camera. Grant it for Poise in Settings, then return here.
-        </p>
-      </section>
+        <div className="scroll-area">
+          <div className="hero-card">
+            {detailItem.previewUrl ? <img src={detailItem.previewUrl} alt={`Pose ${num}`} draggable={false} /> : <div className="img-ph" />}
+            <span className="pose-badge">Pose {num}</span>
+          </div>
 
-      <section className="card">
-        <h2>3 · Overlay session + native camera</h2>
-        <label>
-          Initial opacity: {opacity}%
+          <h2 className="micro-heading">About this pose</h2>
+          <p className="body-text">
+            Line this reference up over the native camera, lock it once it matches, then shoot with the camera's own shutter — the photo saves to your gallery as usual.
+          </p>
+
+          <h2 className="micro-heading">Overlay defaults</h2>
+          <div className="setting-row">
+            <span>Opacity</span>
+            <span className="chip">{opacityPct}%</span>
+          </div>
           <input
+            className="slider"
             type="range"
             min={0}
             max={100}
-            value={opacity}
-            onChange={(e) => setOpacity(Number(e.currentTarget.value))}
+            value={opacityPct}
+            aria-label="Default overlay opacity"
+            style={{ background: `linear-gradient(90deg, var(--purple-hi) ${opacityPct}%, #3a3a3e ${opacityPct}%)` }}
+            onChange={(e) => onOpacity(Number(e.currentTarget.value))}
           />
-        </label>
-        <div className="row">
-          <button disabled={busy || !picked?.imagePath} onClick={onStartAndCamera}>
-            Show overlay + open native camera
+          <div className="setting-row">
+            <span>Overlay permission</span>
+            <span className={granted ? "chip chip-green" : "chip chip-amber"}>{granted ? "Granted" : "Not granted"}</span>
+          </div>
+
+          <h2 className="micro-heading">Sources &amp; details</h2>
+          <div className="chip-row">
+            <span className="chip">{detailItem.sourceType === "share" ? "Shared to Poise" : "Local import"}</span>
+            <span className="chip">Aspect {detailItem.aspectRatio.toFixed(2)} : 1</span>
+            <span className="chip">Imported {fmtDate(detailItem.importedAt)}</span>
+            <span className="chip chip-status">{detailItem.status}</span>
+          </div>
+
+          <div className="action-row">
+            <button className="pill-btn pill-purple" disabled={busy} onClick={() => void recreate(detailItem)}>Recreate</button>
+            <button
+              className="pill-btn"
+              onClick={() => {
+                void mutate(detailItem.id, { status: "recreated" }, { toast: "Marked as recreated" });
+                setTab("wishlist");
+              }}
+            >
+              Mark recreated
+            </button>
+            <button
+              className="pill-btn"
+              onClick={() => {
+                void mutate(detailItem.id, { status: "pending" }, { toast: "Back in the feed deck", undoable: true });
+                setTab("feed");
+              }}
+            >
+              Back to feed
+            </button>
+          </div>
+          {notice && <p className="notice">{notice}</p>}
+        </div>
+        {undoToast}
+        {bottomNav}
+      </main>
+    );
+  }
+
+  /* ================= FEED ================= */
+  if (tab === "feed") {
+    return (
+      <main className="screen">
+        <header className="feed-header">
+          <span className="header-thumb">
+            {current?.previewUrl ? <img src={current.previewUrl} alt="" draggable={false} /> : <IconFlame />}
+          </span>
+          <span className="header-stack">
+            <small>Active Deck</small>
+            <strong>{pending.length} pose{pending.length === 1 ? "" : "s"} left</strong>
+          </span>
+          <span className="spacer" />
+          <button className="circle-btn" aria-label="Import more photos" onClick={() => setTab("import")}><IconPlus /></button>
+        </header>
+
+        {current ? (
+          <>
+            <div
+              className="feed-card-wrap"
+              onPointerDown={onCardPointerDown}
+              onPointerMove={onCardPointerMove}
+              onPointerUp={endCardDrag}
+              onPointerCancel={() => { dragStart.current = null; setDrag(null); }}
+              style={{ touchAction: "none" }}
+            >
+              <div
+                className="feed-card"
+                style={
+                  drag
+                    ? { transform: `translate3d(${drag.dx}px, ${drag.dy}px, 0) rotate(${drag.dx / 26}deg)` }
+                    : undefined
+                }
+              >
+                {current.previewUrl ? (
+                  <img src={current.previewUrl} alt={`Pose ${poseIndex}`} draggable={false} />
+                ) : (
+                  <div className="img-ph" />
+                )}
+                <div className="card-scrim" />
+                <span className="pose-badge">Pose {poseIndex} / {batchItems.length || pending.length}</span>
+                <span className="edge-pill" aria-hidden />
+                {drag && drag.dx < -24 && (
+                  <span className="stamp stamp-reject" style={{ opacity: dragProgress }}>×</span>
+                )}
+                {drag && drag.dx > 24 && (
+                  <span className="stamp stamp-wish" style={{ opacity: dragProgress }}><IconHeart /></span>
+                )}
+                {drag && drag.dy < -24 && (
+                  <span className="stamp stamp-recreate" style={{ opacity: dragProgress }}>Swipe up · Recreate</span>
+                )}
+                <div className="card-caption">
+                  <h2>
+                    Pose #{poseIndex}
+                    <span className={granted ? "status-dot on" : "status-dot"} title={granted ? "Overlay permission granted" : "Overlay permission not granted"} />
+                  </h2>
+                  <p>Swipe up to line up</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="action-row-circles">
+              <button className="action-circle act-reject" aria-label="Reject pose" onClick={() => doReject(current)}><IconX /></button>
+              <button className="action-circle act-recreate" aria-label="Recreate now" disabled={busy} onClick={() => void recreate(current)}><IconCamera /></button>
+              <button className="action-circle act-wish" aria-label="Save to Wishlist" onClick={() => doWishlist(current)}><IconHeart /></button>
+            </div>
+          </>
+        ) : (
+          <div className="empty-state">
+            <span className="empty-icon"><IconFlame /></span>
+            <h2>Deck cleared</h2>
+            <p>No poses left to review.</p>
+            <div className="empty-actions">
+              <button className="pill-btn" onClick={() => setTab("wishlist")}>Wishlist ({wishlisted.length})</button>
+              <button className="pill-btn pill-purple" disabled={busy} onClick={() => void importFromPicker()}>Import more</button>
+              <button className="pill-btn" onClick={() => void newShuffledPass()}>New shuffled pass</button>
+            </div>
+            {rejectedCount > 0 && (
+              <button className="text-btn" onClick={() => { setTab("settings"); }}>Restore rejected in Settings ({rejectedCount})</button>
+            )}
+          </div>
+        )}
+
+        {notice && tab === "feed" && <p className="notice floating-notice">{notice}</p>}
+        {undoToast}
+        {bottomNav}
+      </main>
+    );
+  }
+
+  /* ================= WISHLIST ================= */
+  if (tab === "wishlist") {
+    return (
+      <main className="screen">
+        <header className="detail-header">
+          <button className="circle-btn" aria-label="Back to feed" onClick={() => setTab("feed")}><IconChevronLeft /></button>
+          <div className="detail-title">
+            <h1>Wishlist</h1>
+            <p>{wishlisted.length} saved pose{wishlisted.length === 1 ? "" : "s"}</p>
+          </div>
+          <button className="circle-btn" aria-label="Import more photos" onClick={() => setTab("import")}><IconPlus /></button>
+        </header>
+        <div className="scroll-area">
+          {wishlisted.length === 0 ? (
+            <div className="empty-state">
+              <span className="empty-icon"><IconHeart filled={false} /></span>
+              <h2>Nothing saved yet</h2>
+              <p>Swipe right or tap ♥ on a pose to save it here.</p>
+              <button className="pill-btn pill-purple" onClick={() => setTab("feed")}>Browse the deck</button>
+            </div>
+          ) : (
+            <div className="pose-grid">
+              {wishlisted.map((i) => (
+                <button
+                  key={i.id}
+                  className="grid-card"
+                  onClick={() => { setDetailId(i.id); setDetailBack("wishlist"); setTab("detail"); }}
+                >
+                  {i.previewUrl ? <img src={i.previewUrl} alt={`Pose ${poseNumberFor(i)}`} draggable={false} /> : <span className="img-ph" />}
+                  <span className="grid-card-label">Pose #{poseNumberFor(i)}</span>
+                  <span className="chip chip-green grid-chip">Wishlisted</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {undoToast}
+        {bottomNav}
+      </main>
+    );
+  }
+
+  /* ================= IMPORT / LIBRARY ================= */
+  if (tab === "import") {
+    return (
+      <main className="screen">
+        <header className="detail-header">
+          <button className="circle-btn" aria-label="Back to feed" onClick={() => setTab("feed")}><IconChevronLeft /></button>
+          <div className="detail-title">
+            <h1>Import</h1>
+            <p>Local library · {items.length} poses</p>
+          </div>
+          <button className="circle-btn" aria-label="Refresh diagnostics" onClick={() => void refreshDiag()}><IconRefresh /></button>
+        </header>
+        <div className="scroll-area">
+          <button className="cta-pill cta-small" onClick={() => void importFromPicker()} disabled={busy}>
+            <span className="cta-circle"><IconHeart /></span>
+            <span className="cta-label">Add Photos</span>
+            <span className="cta-chevrons"><IconChevronsRight /></span>
           </button>
-          <button disabled={busy} onClick={onStop}>
-            Stop overlay
+          <button className="pinterest-row" onClick={() => setPinterestOpen((v) => !v)}>
+            <span>Pinterest board URL</span>
+            <span className="chip">Phase 4</span>
           </button>
-          <button disabled={busy} onClick={() => void refreshDiag()}>
-            Refresh diagnostics
+          {pinterestOpen && (
+            <div className="pinterest-panel">
+              <p>
+                Official Pinterest API/OAuth import arrives in Phase 4 — Poise will never scrape
+                Pinterest. Until then, add photos locally or share them to Poise from Gallery.
+              </p>
+            </div>
+          )}
+          <h2 className="micro-heading">Library</h2>
+          {items.length === 0 ? (
+            <p className="body-text muted">No photos yet. Tap “Add Photos” to import from this phone.</p>
+          ) : (
+            <div className="pose-grid">
+              {items.map((i) => (
+                <button
+                  key={i.id}
+                  className="grid-card"
+                  onClick={() => { setDetailId(i.id); setDetailBack("import"); setTab("detail"); }}
+                >
+                  {i.previewUrl ? <img src={i.previewUrl} alt={`Pose ${poseNumberFor(i)}`} draggable={false} /> : <span className="img-ph" />}
+                  <span className="grid-card-label">Pose #{poseNumberFor(i)}</span>
+                  <span className="chip grid-chip">{i.status}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {notice && <p className="notice">{notice}</p>}
+        </div>
+        {undoToast}
+        {bottomNav}
+      </main>
+    );
+  }
+
+  /* ================= SETTINGS ================= */
+  return (
+    <main className="screen">
+      <header className="detail-header">
+        <button className="circle-btn" aria-label="Back to feed" onClick={() => setTab("feed")}><IconChevronLeft /></button>
+        <div className="detail-title">
+          <h1>Settings</h1>
+          <p>Poise · Gate 0 overlay</p>
+        </div>
+        <button className="circle-btn" aria-label="Refresh diagnostics" onClick={() => void refreshDiag()}><IconRefresh /></button>
+      </header>
+      <div className="scroll-area">
+        <h2 className="micro-heading">Overlay defaults</h2>
+        <div className="setting-row">
+          <span>Overlay permission</span>
+          <span className={granted ? "chip chip-green" : "chip chip-amber"}>{granted ? "Granted" : "Not granted"}</span>
+        </div>
+        <p className="body-text muted">Needed so the reference can float over the native camera.</p>
+        <button
+          className="pill-btn"
+          onClick={async () => {
+            const p = await requestOverlayPermission().catch(() => null);
+            if (p) setGranted(p.granted);
+            void refreshPermission();
+          }}
+        >
+          Open overlay settings
+        </button>
+
+        <div className="setting-row">
+          <span>Default opacity</span>
+          <span className="chip">{opacityPct}%</span>
+        </div>
+        <input
+          className="slider"
+          type="range"
+          min={0}
+          max={100}
+          value={opacityPct}
+          aria-label="Default overlay opacity"
+          style={{ background: `linear-gradient(90deg, var(--purple-hi) ${opacityPct}%, #3a3a3e ${opacityPct}%)` }}
+          onChange={(e) => onOpacity(Number(e.currentTarget.value))}
+        />
+        <button className="pill-btn" disabled={busy} onClick={async () => { await stopOverlaySession().catch(() => undefined); say("Overlay session stopped"); }}>
+          Stop overlay session
+        </button>
+
+        <h2 className="micro-heading">Sources</h2>
+        <div className="setting-row">
+          <span>Pinterest board</span>
+          <span className="chip">Phase 4 · official API</span>
+        </div>
+        <p className="body-text muted">Paste-board import with OAuth arrives in Phase 4. No scraping, ever.</p>
+
+        <h2 className="micro-heading">Storage</h2>
+        <div className="chip-row">
+          <span className="chip">{items.length} total</span>
+          <span className="chip">{pending.length} pending</span>
+          <span className="chip">{wishlisted.length} wishlisted</span>
+          <span className="chip">{rejectedCount} rejected</span>
+        </div>
+        <div className="action-row">
+          <button className="pill-btn" onClick={() => void restoreRejected()} disabled={!rejectedCount}>Restore rejected ({rejectedCount})</button>
+          <button className="pill-btn pill-danger" onClick={() => (confirmClear ? void clearLibrary() : setConfirmClear(true))}>
+            {confirmClear ? "Tap again to confirm clear" : "Clear local library"}
           </button>
         </div>
-        <p className="muted">
-          Flow: overlay attaches while Poise is foregrounded → diagnostics confirm → native
-          still-image camera (<span className="mono">android.media.action.STILL_IMAGE_CAMERA</span>)
-          launches. Drag / pinch / opacity / lock / hide / reset / close live on the overlay pill.
-        </p>
-      </section>
 
-      {diag && (
-        <section className="card">
-          <h2>Diagnostics</h2>
-          <pre className="mono diag">{JSON.stringify(diag, null, 2)}</pre>
-        </section>
-      )}
-
-      <section className="card">
-        <h2>Log</h2>
-        <div className="log mono">
-          {log.length === 0 ? <div className="muted">—</div> : log.map((l, i) => <div key={i}>{l}</div>)}
+        <h2 className="micro-heading">About</h2>
+        <div className="chip-row">
+          <span className="chip">Poise 0.1.0</span>
+          <span className="chip">Gate 0A · emulator verified</span>
+          <span className="chip chip-amber">Gate 0B · S23 pending</span>
         </div>
-      </section>
+        {diag && (
+          <pre className="diag">{`overlay: ${diag.overlayAttached ? "attached" : "idle"} · service: ${diag.serviceRunning ? "running" : "stopped"}
+window: ${diag.windowWidthPx}×${diag.windowHeightPx} type=${diag.windowTypeName}
+flags: ${diag.windowFlagNames || "—"}
+alpha: window ${diag.windowAlpha} · image ${diag.imageAlpha}
+camera: ${diag.resolvedCameraComponent || "—"}
+${diag.lastError ? `last error: ${diag.lastError}` : ""}`}</pre>
+        )}
+        {notice && <p className="notice">{notice}</p>}
+      </div>
+      {undoToast}
+      {bottomNav}
     </main>
   );
 }

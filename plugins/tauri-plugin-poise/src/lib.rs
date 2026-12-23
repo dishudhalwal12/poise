@@ -108,6 +108,85 @@ mod commands {
     ) -> Result<serde_json::Value> {
         app.poise().call("getLastDiagnostics", serde_json::json!({}))
     }
+
+    #[tauri::command]
+    pub async fn pick_multiple_images<R: Runtime>(
+        app: AppHandle<R>,
+    ) -> Result<serde_json::Value> {
+        app.poise().call("pickMultipleImages", serde_json::json!({}))
+    }
+
+    #[tauri::command]
+    pub async fn get_previews<R: Runtime>(
+        app: AppHandle<R>,
+        paths: Vec<String>,
+    ) -> Result<serde_json::Value> {
+        app.poise().call("getPreviews", serde_json::json!({ "paths": paths }))
+    }
+
+    #[tauri::command]
+    pub async fn db_load_state<R: Runtime>(
+        app: AppHandle<R>,
+    ) -> Result<serde_json::Value> {
+        app.poise().call("dbLoadState", serde_json::json!({}))
+    }
+
+    #[tauri::command]
+    #[allow(clippy::too_many_arguments)]
+    pub async fn db_upsert_item<R: Runtime>(
+        app: AppHandle<R>,
+        id: String,
+        source_type: String,
+        source_id: String,
+        image_path: String,
+        thumbnail_path: String,
+        aspect_ratio: f64,
+        status: String,
+        imported_at: i64,
+        last_action_at: i64,
+        shuffle_batch_id: String,
+        queue_position: i64,
+    ) -> Result<serde_json::Value> {
+        app.poise().call(
+            "dbUpsertItem",
+            serde_json::json!({
+                "id": id, "sourceType": source_type, "sourceId": source_id,
+                "imagePath": image_path, "thumbnailPath": thumbnail_path,
+                "aspectRatio": aspect_ratio, "status": status,
+                "importedAt": imported_at, "lastActionAt": last_action_at,
+                "shuffleBatchId": shuffle_batch_id, "queuePosition": queue_position,
+            }),
+        )
+    }
+
+    #[tauri::command]
+    pub async fn db_delete_item<R: Runtime>(
+        app: AppHandle<R>,
+        id: String,
+    ) -> Result<serde_json::Value> {
+        app.poise().call("dbDeleteItem", serde_json::json!({ "id": id }))
+    }
+
+    #[tauri::command]
+    pub async fn db_clear_all<R: Runtime>(app: AppHandle<R>) -> Result<serde_json::Value> {
+        app.poise().call("dbClearAll", serde_json::json!({}))
+    }
+
+    #[tauri::command]
+    pub async fn db_set_overlay_opacity<R: Runtime>(
+        app: AppHandle<R>,
+        opacity: f64,
+    ) -> Result<serde_json::Value> {
+        app.poise()
+            .call("dbSetOverlayOpacity", serde_json::json!({ "opacity": opacity }))
+    }
+
+    #[tauri::command]
+    pub async fn get_pending_shares<R: Runtime>(
+        app: AppHandle<R>,
+    ) -> Result<serde_json::Value> {
+        app.poise().call("getPendingShares", serde_json::json!({}))
+    }
 }
 
 /// Build and initialize the plugin.
@@ -132,6 +211,14 @@ pub fn init<R: Runtime>() -> TauriPlugin<R, Option<serde_json::Value>> {
             commands::stop_overlay_session,
             commands::launch_still_image_camera,
             commands::get_last_diagnostics,
+            commands::pick_multiple_images,
+            commands::get_previews,
+            commands::db_load_state,
+            commands::db_upsert_item,
+            commands::db_delete_item,
+            commands::db_clear_all,
+            commands::db_set_overlay_opacity,
+            commands::get_pending_shares,
         ])
         .build()
 }

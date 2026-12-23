@@ -1,7 +1,7 @@
 "$schema" = "schemas/schema.json"
 
 [default]
-description = "Poise Gate 0: allow local image pick, overlay permission/session, still-image camera launch and diagnostics on Android."
+description = "Poise: local image pick (single/multi), overlay permission/session, still-image camera, diagnostics, SQLite library state, previews and Sharesheet intake."
 permissions = [
   "allow-pick-local-image",
   "allow-check-overlay-permission",
@@ -10,4 +10,12 @@ permissions = [
   "allow-stop-overlay-session",
   "allow-launch-still-image-camera",
   "allow-get-last-diagnostics",
+  "allow-pick-multiple-images",
+  "allow-get-previews",
+  "allow-db-load-state",
+  "allow-db-upsert-item",
+  "allow-db-delete-item",
+  "allow-db-clear-all",
+  "allow-db-set-overlay-opacity",
+  "allow-get-pending-shares",
 ]

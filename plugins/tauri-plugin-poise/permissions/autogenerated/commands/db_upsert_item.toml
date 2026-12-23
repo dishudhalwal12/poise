@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-db-upsert-item"
+description = "Enables the db_upsert_item command without any pre-configured scope."
+commands.allow = ["db_upsert_item"]
+
+[[permission]]
+identifier = "deny-db-upsert-item"
+description = "Denies the db_upsert_item command without any pre-configured scope."
+commands.deny = ["db_upsert_item"]

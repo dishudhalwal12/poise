@@ -6,6 +6,14 @@ const COMMANDS: &[&str] = &[
     "stop_overlay_session",
     "launch_still_image_camera",
     "get_last_diagnostics",
+    "pick_multiple_images",
+    "get_previews",
+    "db_load_state",
+    "db_upsert_item",
+    "db_delete_item",
+    "db_clear_all",
+    "db_set_overlay_opacity",
+    "get_pending_shares",
 ];
 
 fn main() {
