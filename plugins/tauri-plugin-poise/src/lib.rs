@@ -80,10 +80,15 @@ mod commands {
         app: AppHandle<R>,
         image_path: String,
         opacity: f64,
+        pose_label: Option<String>,
     ) -> Result<serde_json::Value> {
         app.poise().call(
             "startOverlaySession",
-            serde_json::json!({ "imagePath": image_path, "opacity": opacity }),
+            serde_json::json!({
+                "imagePath": image_path,
+                "opacity": opacity,
+                "poseLabel": pose_label.unwrap_or_default(),
+            }),
         )
     }
 

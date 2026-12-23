@@ -7,10 +7,13 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Outline
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
@@ -19,8 +22,10 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -52,6 +57,7 @@ object OverlayDiagnostics {
     @Volatile var locked: Boolean = false
     @Volatile var hidden: Boolean = false
     @Volatile var imagePath: String? = null
+    @Volatile var poseLabel: String? = null
     @Volatile var imageWidthPx: Int = 0
     @Volatile var imageHeightPx: Int = 0
     @Volatile var resolvedCameraComponent: String? = null
@@ -87,6 +93,7 @@ object OverlayDiagnostics {
         o.put("locked", locked)
         o.put("hidden", hidden)
         o.put("imagePath", imagePath ?: "")
+        o.put("poseLabel", poseLabel ?: "")
         o.put("imageWidthPx", imageWidthPx)
         o.put("imageHeightPx", imageHeightPx)
         o.put("resolvedCameraComponent", resolvedCameraComponent ?: "")
@@ -133,6 +140,7 @@ class OverlayService : Service() {
         const val ACTION_STOP = "app.tauri.poise.overlay.STOP"
         const val EXTRA_IMAGE_PATH = "imagePath"
         const val EXTRA_OPACITY = "opacity"
+        const val EXTRA_POSE_LABEL = "poseLabel"
         private const val CHANNEL_ID = "poise_overlay"
         private const val NOTIFICATION_ID = 4101
         const val DEFAULT_OPACITY = 0.5f
@@ -141,6 +149,8 @@ class OverlayService : Service() {
     private var windowManager: WindowManager? = null
     private var rootView: LinearLayout? = null
     private var imageView: ImageView? = null
+    private var imageFrame: FrameLayout? = null
+    private var poseLabel: String = ""
     private var seekBar: SeekBar? = null
     private var opacityLabel: TextView? = null
     private var lockButton: Button? = null
@@ -158,9 +168,9 @@ class OverlayService : Service() {
     private var appOpsWatcher: AppOpsManager.OnOpChangedListener? = null
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
-    private val rootPaddingPx: Int get() = dp(8) * 2
-    private val controlsFullPx: Int get() = dp(80)   // seek row (36) + button row (44)
-    private val controlsHiddenPx: Int get() = dp(44) // button row only
+    private val rootPaddingPx: Int get() = dp(10) * 2
+    private val controlsFullPx: Int get() = dp(76)   // seek row (36) + button row (40)
+    private val controlsHiddenPx: Int get() = dp(40) // button row only
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -223,6 +233,8 @@ class OverlayService : Service() {
         }
         val imagePath = intent.getStringExtra(EXTRA_IMAGE_PATH)
         opacity = intent.getFloatExtra(EXTRA_OPACITY, DEFAULT_OPACITY).coerceIn(0f, 1f)
+        poseLabel = intent.getStringExtra(EXTRA_POSE_LABEL) ?: ""
+        OverlayDiagnostics.poseLabel = poseLabel.takeIf { it.isNotBlank() }
         locked = false
         hidden = false
         cleanedUp = false
@@ -350,20 +362,25 @@ class OverlayService : Service() {
 
     // ---------- view construction ----------
 
-    private fun roundedBg(argb: Int, radiusDp: Int): GradientDrawable =
+    private fun roundedBg(argb: Int, radiusDp: Int, strokeArgb: Int? = null): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
             setColor(argb)
+            if (strokeArgb != null) setStroke(dp(1), strokeArgb)
         }
+
+    /** Poise pill surface: #28282D fill, 12% white hairline, full-round. */
+    private fun pillBg(): GradientDrawable = roundedBg(0xFF28282D.toInt(), 999, 0x1FFFFFFF)
 
     private fun makeButton(label: String): Button = Button(this).apply {
         text = label
         textSize = 11f
+        typeface = Typeface.DEFAULT_BOLD
         isAllCaps = false
         setTextColor(0xFFFFFFFF.toInt())
-        background = roundedBg(0xCC374151.toInt(), 8)
-        minHeight = dp(40)
+        background = pillBg()
+        minHeight = dp(38)
         minWidth = 0
         setPadding(dp(4), 0, dp(4), 0)
         contentDescription = label
@@ -395,8 +412,10 @@ class OverlayService : Service() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg(0xD9111827.toInt(), 16)
-            val pad = dp(8)
+            // Poise surface: deep matte #121214 (94% alpha), 24px radius,
+            // hairline border — same language as the app screens.
+            background = roundedBg(0xF2121214.toInt(), 24, 0x1FFFFFFF)
+            val pad = dp(10)
             setPadding(pad, pad, pad, pad)
         }
 
@@ -406,10 +425,46 @@ class OverlayService : Service() {
             adjustViewBounds = false
             alpha = opacity
             contentDescription = "Pose reference image. Drag to move, pinch to resize."
-            layoutParams = LinearLayout.LayoutParams(imgW, imgH)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            if (Build.VERSION.SDK_INT >= 30) {
+                clipToOutline = true
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(v: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, v.width, v.height, dp(16).toFloat())
+                    }
+                }
+            }
         }
-        root.addView(image)
+        val imageFrame = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(imgW, imgH)
+            background = roundedBg(0xFF1A1A1E.toInt(), 16)
+        }
+        imageFrame.addView(image)
+        var badgeView: TextView? = null
+        if (poseLabel.isNotBlank()) {
+            val badge = TextView(this).apply {
+                text = poseLabel
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(0xFFFFFFFF.toInt())
+                background = roundedBg(0x8C08080A.toInt(), 999)
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                isClickable = false
+                isFocusable = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.START,
+                ).apply { setMargins(dp(10), dp(10), 0, 0) }
+            }
+            imageFrame.addView(badge)
+            badgeView = badge
+        }
+        root.addView(imageFrame)
         imageView = image
+        this.imageFrame = imageFrame
 
         // --- opacity row ---
         val seekRow = LinearLayout(this).apply {
@@ -424,16 +479,30 @@ class OverlayService : Service() {
             textSize = 12f
             setTextColor(0xFFFFFFFF.toInt())
             contentDescription = "Opacity"
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8) }
         }
         val pct = TextView(this).apply {
             text = "${(opacity * 100).roundToInt()}%"
-            textSize = 12f
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(0xFFFFFFFF.toInt())
-            minWidth = dp(36)
+            gravity = Gravity.CENTER
+            background = pillBg()
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            minWidth = dp(44)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
         }
         val seek = SeekBar(this).apply {
             max = 100
             progress = (opacity * 100).roundToInt()
+            // Poise slider: purple fill/thumb on dark track (matches app slider)
+            progressTintList = ColorStateList.valueOf(0xFF8B3DDE.toInt())
+            thumbTintList = ColorStateList.valueOf(0xFF8B3DDE.toInt())
+            progressBackgroundTintList = ColorStateList.valueOf(0xFF3A3A3E.toInt())
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             contentDescription = "Reference image opacity"
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -458,15 +527,21 @@ class OverlayService : Service() {
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(40)
             )
         }
         val lockBtn = makeButton("Lock")
         val hideBtn = makeButton("Hide")
         val resetBtn = makeButton("Reset")
         val closeBtn = makeButton("Close")
-        listOf(lockBtn, hideBtn, resetBtn, closeBtn).forEach { b ->
-            b.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+        closeBtn.background = roundedBg(0xFFE63E0B.toInt(), 999)
+        listOf(lockBtn, hideBtn, resetBtn, closeBtn).forEachIndexed { index, b ->
+            b.layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f
+            ).apply {
+                if (index > 0) marginStart = dp(3)
+                if (index < 3) marginEnd = dp(3)
+            }
             btnRow.addView(b)
         }
         lockButton = lockBtn
@@ -476,6 +551,7 @@ class OverlayService : Service() {
         lockBtn.setOnClickListener {
             locked = !locked
             lockBtn.text = if (locked) "Unlock" else "Lock"
+            lockBtn.background = if (locked) roundedBg(0xFF7B32C8.toInt(), 999) else pillBg()
             lockBtn.contentDescription = lockBtn.text
             syncDiagnostics()
             OverlayDiagnostics.lastEvent = if (locked) "locked" else "unlocked"
@@ -495,7 +571,7 @@ class OverlayService : Service() {
             stopSelf()
         }
 
-        attachGestures(image)
+        attachGestures(*listOfNotNull<View>(imageFrame, image, badgeView).toTypedArray())
 
         val metrics = resources.displayMetrics
         val windowW = imgW + rootPaddingPx
@@ -527,6 +603,7 @@ class OverlayService : Service() {
 
     private fun applyHiddenState(seekRow: View) {
         imageView?.visibility = if (hidden) View.GONE else View.VISIBLE
+        imageFrame?.visibility = if (hidden) View.GONE else View.VISIBLE
         seekRow.visibility = if (hidden) View.GONE else View.VISIBLE
         val p = params ?: return
         p.height = (if (hidden) 0 else imgH) + rootPaddingPx + (if (hidden) controlsHiddenPx else controlsFullPx)
@@ -540,6 +617,7 @@ class OverlayService : Service() {
     private fun resetSession(seekRow: View) {
         locked = false
         lockButton?.text = "Lock"
+        lockButton?.background = pillBg()
         opacity = DEFAULT_OPACITY
         imageView?.alpha = opacity
         seekBar?.progress = (opacity * 100).roundToInt()
@@ -548,6 +626,7 @@ class OverlayService : Service() {
             hidden = false
             hideButton?.text = "Hide"
             imageView?.visibility = View.VISIBLE
+            imageFrame?.visibility = View.VISIBLE
             seekRow.visibility = View.VISIBLE
         }
         applyImageSize(initial.first, initial.second, updateWindowNow = false)
@@ -569,7 +648,7 @@ class OverlayService : Service() {
     private fun applyImageSize(newW: Int, newH: Int, updateWindowNow: Boolean = true) {
         imgW = newW.coerceAtLeast(dp(80))
         imgH = newH.coerceAtLeast(dp(80))
-        imageView?.layoutParams = LinearLayout.LayoutParams(imgW, imgH)
+        imageFrame?.layoutParams = LinearLayout.LayoutParams(imgW, imgH)
         val p = params ?: return
         p.width = imgW + rootPaddingPx
         p.height = (if (hidden) 0 else imgH) + rootPaddingPx + (if (hidden) controlsHiddenPx else controlsFullPx)
@@ -590,7 +669,7 @@ class OverlayService : Service() {
         p.y = p.y.coerceIn(0, maxOf(0, metrics.heightPixels - dp(48)))
     }
 
-    private fun attachGestures(image: ImageView) {
+    private fun attachGestures(vararg targets: View) {
         val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 if (locked || hidden) return true
@@ -618,7 +697,7 @@ class OverlayService : Service() {
         var startX = 0
         var startY = 0
 
-        image.setOnTouchListener { view, event ->
+        val touchListener = View.OnTouchListener { view, event ->
             view.parent?.requestDisallowInterceptTouchEvent(true)
             scaleDetector.onTouchEvent(event)
             val p = params
@@ -647,6 +726,7 @@ class OverlayService : Service() {
                 else -> true
             }
         }
+        targets.forEach { it.setOnTouchListener(touchListener) }
     }
 
     private fun syncDiagnostics() {

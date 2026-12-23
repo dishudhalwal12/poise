@@ -64,10 +64,10 @@ export const checkOverlayPermission = () =>
 export const requestOverlayPermission = () =>
   cmd<OverlayPermissionState>("request_overlay_permission");
 
-export const startOverlaySession = (imagePath: string, opacity: number) =>
-  cmd<{ started: boolean; imagePath: string; opacity: number }>(
+export const startOverlaySession = (imagePath: string, opacity: number, poseLabel?: string) =>
+  cmd<{ started: boolean; imagePath: string; opacity: number; poseLabel?: string }>(
     "start_overlay_session",
-    { imagePath, opacity },
+    { imagePath, opacity, poseLabel: poseLabel ?? "" },
   );
 
 export const stopOverlaySession = () =>

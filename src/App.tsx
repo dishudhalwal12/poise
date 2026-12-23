@@ -324,7 +324,11 @@ export default function App() {
           ok = p.granted;
           if (!ok) return;
         }
-        await startOverlaySession(item.imagePath, opacityPct / 100);
+        const batch = itemsRef.current
+          .filter((i) => i.shuffleBatchId === item.shuffleBatchId)
+          .sort((a, b) => a.queuePosition - b.queuePosition);
+        const poseIdx = Math.max(1, batch.findIndex((i) => i.id === item.id) + 1);
+        await startOverlaySession(item.imagePath, opacityPct / 100, `Pose ${poseIdx} / ${batch.length || 1}`);
         let d = await refreshDiag();
         for (let i = 0; d && !d.overlayAttached && i < 60; i++) {
           await sleep(50);

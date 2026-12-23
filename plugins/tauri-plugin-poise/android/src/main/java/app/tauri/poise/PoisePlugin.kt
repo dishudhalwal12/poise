@@ -55,6 +55,7 @@ class SetOpacityArgs {
 class StartOverlayArgs {
     var imagePath: String = ""
     var opacity: Double = 0.5
+    var poseLabel: String = ""
 }
 
 /**
@@ -193,6 +194,7 @@ class PoisePlugin(private val activity: Activity) : Plugin(activity) {
                     OverlayService.EXTRA_OPACITY,
                     args.opacity.toFloat().coerceIn(0f, 1f),
                 )
+                putExtra(OverlayService.EXTRA_POSE_LABEL, args.poseLabel)
             }
             // Started while Poise is foregrounded; the service calls
             // startForeground(specialUse) immediately and attaches the
@@ -203,6 +205,7 @@ class PoisePlugin(private val activity: Activity) : Plugin(activity) {
             out.put("started", true)
             out.put("imagePath", args.imagePath)
             out.put("opacity", args.opacity)
+            out.put("poseLabel", args.poseLabel)
             out.put("serviceClass", OverlayService::class.java.name)
             invoke.resolve(out)
         } catch (e: Exception) {

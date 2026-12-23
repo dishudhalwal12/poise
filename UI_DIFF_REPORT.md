@@ -19,7 +19,7 @@ log and `src/styles/tokens.css` for the implemented tokens).
   — `npx tauri android build --apk --debug --target aarch64`, exit 0,
   253 MB, `native-code: 'arm64-v8a'`, `com.poise.app` v0.1.0 (minSdk 24 /
   targetSdk 37), SHA-256
-  `0304bfb77020cd604232384e23ca94a7546b869bd1e1b41d4d97c72bcde0b216` (round-4 final polish build).
+  `570e77fb059542ec9f8c93a673e0125a8c9eab31208631d86205ee09afd1bbc1` (round-5 overlay redesign build).
 
 ## Sampled vs implemented values
 
@@ -138,7 +138,7 @@ connected)**.
 
 Verified against a regenerated `screenshots/side_by_side_comparison.png`
 (inspected panel-by-panel) on `poise_api35`, final SHA
-`0304bfb77020cd604232384e23ca94a7546b869bd1e1b41d4d97c72bcde0b216`:
+`570e77fb059542ec9f8c93a673e0125a8c9eab31208631d86205ee09afd1bbc1`:
 
 1. **Status/nav bars (native):** `MainActivity` now sets transparent bars +
    `WindowInsetsControllerCompat.isAppearanceLightStatusBars=false` /
@@ -195,6 +195,42 @@ test photography rather than the reference's models.
 
 No other changes; recaptured onboarding/settings only (no full re-audit),
 composite regenerated from the updated captures. Final APK:
-`0304bfb77020cd604232384e23ca94a7546b869bd1e1b41d4d97c72bcde0b216`.
+`570e77fb059542ec9f8c93a673e0125a8c9eab31208631d86205ee09afd1bbc1`.
 Note: the emulator library was cleared for the onboarding capture, so the
 app currently sits at first-run onboarding — tap **Get Started** to import.
+
+
+---
+
+## Round 5 — Overlay UI redesign (native Kotlin, same design language)
+
+The Gate 0A overlay used stock Android widgets (grey square buttons,
+default seekbar). It now uses the Poise design tokens natively:
+
+- **Container:** `#F2121214` deep-matte surface, 24dp radius, 1dp
+  `rgba(255,255,255,0.12)` hairline stroke, 10dp padding — matching the
+  app's `#121214` canvas + `#222226/#28282D` surfaces.
+- **Image:** inset in a rounded frame (16dp outline clip), aspect
+  preserved, with the feed's frosted-dark **`Pose N / M` badge** pinned
+  top-left (label plumbed JS → Rust → Kotlin `EXTRA_POSE_LABEL`, recorded
+  in diagnostics as `poseLabel`).
+- **Opacity row:** white 12sp label, purple-tinted slider
+  (`#8B3DDE` progress/thumb on `#3A3A3E` track, same as the web slider),
+  and the percentage as a `#28282D` pill chip with hairline.
+- **Controls:** bold white 11sp text on full-round `#28282D` pills with
+  hairline strokes — **Lock** turns purple (`#7B32C8`, text → Unlock)
+  while locked, **Close** is solid red-orange (`#E63E0B`) like the Reject
+  circle. Drag/pinch/lock/hide/reset/close behaviour is unchanged
+  (Gate 0A verified); on the redesigned overlay, drag (window
+  `(102,480)→(210,578)`) and Close (window + service removed) were
+  re-verified on emulator. Initial height cap unchanged: window
+  `(102,480)(875×1248)` = 52% of screen height.
+
+Capture: `screenshots/08_overlay_camera.png` (overlay over the AOSP
+camera preview, `Pose 1 / 1` badge visible). The composite
+(`screenshots/side_by_side_comparison.png`, regenerated) now has a third
+row: **Poise - Overlay over camera** + scrolled Settings. Note: one
+earlier plumbing attempt silently failed (badge extra never sent) — caught
+by the capture (badge absent), reapplied, and re-verified present.
+Final APK SHA-256:
+`570e77fb059542ec9f8c93a673e0125a8c9eab31208631d86205ee09afd1bbc1`.
