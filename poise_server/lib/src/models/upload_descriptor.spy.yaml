@@ -1,0 +1,7 @@
+### Server-issued upload metadata for direct cloud/database storage uploads.
+class: UploadDescriptor
+fields:
+  ### Server-derived object storage path scoped to the authenticated user.
+  path: String
+  ### JSON upload description expected by Serverpod FileUploader.
+  description: String

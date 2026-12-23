@@ -1,0 +1,24 @@
+emailIdp:
+  - startOtpLogin:
+  - verifyOtpLoginCode:
+  - finishOtpLogin:
+  - finishOtpRegistration:
+  - login:
+  - startRegistration:
+  - verifyRegistrationCode:
+  - finishRegistration:
+  - startPasswordReset:
+  - verifyPasswordResetCode:
+  - finishPasswordReset:
+  - hasAccount:
+jwtRefresh:
+  - refreshAccessToken:
+poseTemplate:
+  - listTemplates:
+  - getTemplate:
+  - getUploadDescription:
+  - verifyUpload:
+  - createTemplate:
+  - deleteTemplate:
+greeting:
+  - hello:

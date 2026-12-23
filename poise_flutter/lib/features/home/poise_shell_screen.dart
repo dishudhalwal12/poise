@@ -1,0 +1,374 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../../core/theme/poise_theme.dart';
+import '../../core/utils/pose_ml_service.dart';
+import '../../providers/pose_deck_provider.dart';
+import '../../providers/pose_templates_provider.dart';
+import '../camera/pose_camera_screen.dart';
+import '../deck/import_library_screen.dart';
+import '../deck/pose_deck_screen.dart';
+import '../deck/pose_detail_screen.dart';
+import '../deck/wishlist_screen.dart';
+import '../leaderboard/leaderboard_screen.dart';
+import '../onboarding/onboarding_screen.dart';
+import '../settings/settings_screen.dart';
+
+enum _PoiseTab { feed, wishlist, importLib, leaderboard, settings, detail }
+
+/// Primary application shell adopting the teammate's exact Onboarding → Swipe
+/// Feed → Wishlist / Import / Detail / Settings experience while keeping the
+/// live Serverpod Leaderboard and in-app ML Pose Matcher Camera seamlessly wired.
+class PoiseShellScreen extends ConsumerStatefulWidget {
+  const PoiseShellScreen({super.key});
+
+  @override
+  ConsumerState<PoiseShellScreen> createState() => _PoiseShellScreenState();
+}
+
+class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen> {
+  final _picker = ImagePicker();
+
+  _PoiseTab _tab = _PoiseTab.feed;
+  _PoiseTab _detailBack = _PoiseTab.wishlist;
+  String? _detailItemId;
+  bool _isImporting = false;
+  String? _onboardNotice;
+  Timer? _toastTimer;
+
+  @override
+  void dispose() {
+    _toastTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _importLocalPhotos() async {
+    setState(() {
+      _isImporting = true;
+      _onboardNotice = null;
+    });
+    try {
+      final files = await _picker.pickMultiImage(
+        maxWidth: 1600,
+        imageQuality: 88,
+      );
+      if (files.isEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _isImporting = false;
+          _onboardNotice = 'Image pick cancelled';
+        });
+        return;
+      }
+
+      var noPersonCount = 0;
+      final picks =
+          <
+            ({
+              Uint8List bytes,
+              String? path,
+              double aspectRatio,
+              String? anglesJson,
+            })
+          >[];
+
+      for (final file in files) {
+        final bytes = await file.readAsBytes();
+        String? anglesJson;
+        if (!kIsWeb && PoseMlService.isSupported) {
+          anglesJson = await PoseMlService.extractAnglesOrNullFromFile(
+            file.path,
+          );
+          if (anglesJson == null) noPersonCount++;
+        }
+        picks.add((
+          bytes: bytes,
+          path: file.path,
+          aspectRatio: 0.80,
+          anglesJson: anglesJson,
+        ));
+      }
+
+      final added = ref.read(poseDeckProvider.notifier).addLocalImages(picks);
+      if (!mounted) return;
+      setState(() {
+        _isImporting = false;
+        _tab = _PoiseTab.feed;
+      });
+
+      final warning = noPersonCount > 0
+          ? ' · $noPersonCount photo${noPersonCount == 1 ? '' : 's'} had no detected person (overlay only)'
+          : '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Imported $added photo${added == 1 ? '' : 's'}$warning',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isImporting = false;
+        _onboardNotice = 'Import failed: $e';
+      });
+    }
+  }
+
+  /// Replaces the teammate's external Snapchat / system camera launch with our
+  /// in-app Live Pose Matcher Camera (ML Kit + Tilt Leveler + green tick).
+  void _recreateInApp(DeckPoseItem item) {
+    final opacity = ref.read(poseDeckProvider).defaultOpacity;
+    ref.read(poseDeckProvider.notifier).markRecreateSelected(item.id);
+
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PoseCameraScreen(
+          deckItem: item,
+          initialOpacity: opacity,
+          onCaptured: () {
+            ref.read(poseDeckProvider.notifier).markRecreated(item.id);
+          },
+        ),
+      ),
+    );
+  }
+
+  void _openDetail(DeckPoseItem item, _PoiseTab from) {
+    setState(() {
+      _detailItemId = item.id;
+      _detailBack = from;
+      _tab = _PoiseTab.detail;
+    });
+  }
+
+  void _scheduleToastDismiss(UndoSnapshot? undo) {
+    _toastTimer?.cancel();
+    if (undo != null) {
+      _toastTimer = Timer(const Duration(seconds: 6), () {
+        if (mounted) {
+          ref.read(poseDeckProvider.notifier).dismissToast();
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<PoseDeckState>(poseDeckProvider, (prev, next) {
+      if (prev?.undo != next.undo) {
+        _scheduleToastDismiss(next.undo);
+      }
+    });
+
+    final deck = ref.watch(poseDeckProvider);
+    final templatesAsync = ref.watch(poseTemplatesProvider);
+
+    if (deck.showOnboarding) {
+      return OnboardingScreen(
+        hasItems: deck.items.isNotEmpty,
+        isBusy: _isImporting,
+        notice: _onboardNotice,
+        onGetStarted: _importLocalPhotos,
+        onExploreDeck: () {
+          ref.read(poseDeckProvider.notifier).dismissOnboarding();
+          setState(() => _tab = _PoiseTab.feed);
+        },
+      );
+    }
+
+    final activeNavTab = _tab == _PoiseTab.detail ? _detailBack : _tab;
+
+    final Widget body = switch (_tab) {
+      _PoiseTab.feed => PoseDeckScreen(
+        isLoadingTemplates: templatesAsync.isLoading,
+        onRecreate: _recreateInApp,
+        onOpenImport: () => setState(() => _tab = _PoiseTab.importLib),
+        onOpenWishlist: () => setState(() => _tab = _PoiseTab.wishlist),
+        onOpenSettings: () => setState(() => _tab = _PoiseTab.settings),
+        onImportNow: _importLocalPhotos,
+      ),
+      _PoiseTab.wishlist => WishlistScreen(
+        onOpenDetail: (item) => _openDetail(item, _PoiseTab.wishlist),
+        onOpenImport: () => setState(() => _tab = _PoiseTab.importLib),
+        onBrowseDeck: () => setState(() => _tab = _PoiseTab.feed),
+      ),
+      _PoiseTab.importLib => ImportLibraryScreen(
+        isBusy: _isImporting,
+        onImportLocalPhotos: _importLocalPhotos,
+        onOpenDetail: (item) => _openDetail(item, _PoiseTab.importLib),
+      ),
+      _PoiseTab.leaderboard => const LeaderboardScreen(),
+      _PoiseTab.settings => const SettingsScreen(),
+      _PoiseTab.detail => PoseDetailScreen(
+        itemId: _detailItemId ?? '',
+        onBack: () => setState(() => _tab = _detailBack),
+        onRecreate: _recreateInApp,
+        onBackToFeed: () => setState(() => _tab = _PoiseTab.feed),
+      ),
+    };
+
+    return Scaffold(
+      backgroundColor: PoiseColors.background,
+      body: Stack(
+        children: [
+          body,
+          if (deck.undo != null)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 18,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2C2C30),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: PoiseColors.border),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x59000000),
+                        blurRadius: 20,
+                        offset: Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          deck.undo!.message,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      InkWell(
+                        onTap: () =>
+                            ref.read(poseDeckProvider.notifier).undoLast(),
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 13,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: PoiseColors.purple,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.undo_rounded,
+                                size: 14,
+                                color: Colors.white,
+                              ),
+                              SizedBox(width: 5),
+                              Text(
+                                'Undo',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+      // Minimal icon-only bottom nav matching teammate's reference design.
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 14),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _NavIconButton(
+                icon: Icons.local_fire_department_rounded,
+                tooltip: 'Feed',
+                active: activeNavTab == _PoiseTab.feed,
+                onTap: () => setState(() => _tab = _PoiseTab.feed),
+              ),
+              _NavIconButton(
+                icon: Icons.favorite_rounded,
+                tooltip: 'Wishlist',
+                active: activeNavTab == _PoiseTab.wishlist,
+                onTap: () => setState(() => _tab = _PoiseTab.wishlist),
+              ),
+              _NavIconButton(
+                icon: Icons.photo_library_rounded,
+                tooltip: 'Import',
+                active: activeNavTab == _PoiseTab.importLib,
+                onTap: () => setState(() => _tab = _PoiseTab.importLib),
+              ),
+              _NavIconButton(
+                icon: Icons.emoji_events_rounded,
+                tooltip: 'Leaderboard',
+                active: activeNavTab == _PoiseTab.leaderboard,
+                onTap: () => setState(() => _tab = _PoiseTab.leaderboard),
+              ),
+              _NavIconButton(
+                icon: Icons.person_rounded,
+                tooltip: 'Settings',
+                active: activeNavTab == _PoiseTab.settings,
+                onTap: () => setState(() => _tab = _PoiseTab.settings),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavIconButton extends StatelessWidget {
+  const _NavIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.active,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: SizedBox(
+        width: 56,
+        height: 40,
+        child: IconButton(
+          onPressed: onTap,
+          icon: Icon(
+            icon,
+            size: 24,
+            color: active ? Colors.white : PoiseColors.inkMuted,
+          ),
+        ),
+      ),
+    );
+  }
+}

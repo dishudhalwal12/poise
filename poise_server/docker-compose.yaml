@@ -1,0 +1,44 @@
+services:
+  # Development services
+  postgres:
+    image: ghcr.io/serverpod/postgres:16
+    ports:
+      - "8090:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: poise
+      POSTGRES_PASSWORD: "4MitiICHlhy07uER8AUz6L0qKmeVM3KL"
+    volumes:
+      - poise_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:6.2.6
+    ports:
+      - "8091:6379"
+    command: redis-server --requirepass "Orh34ecEmoH3wO1n0Xz-LKVbZ8NCGXaS"
+    environment:
+      - REDIS_REPLICATION_MODE=master
+
+  # Test services
+  postgres_test:
+    image: ghcr.io/serverpod/postgres:16
+    ports:
+      - "9090:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: poise_test
+      POSTGRES_PASSWORD: "m0uud5-yCS1CDoyvvqGnbPFlwJHxaOvD"
+    volumes:
+      - poise_test_data:/var/lib/postgresql/data
+
+  redis_test:
+    image: redis:6.2.6
+    ports:
+      - "9091:6379"
+    command: redis-server --requirepass "b2VR5AXC9yx2HczNQhv4MU3S2lUi84ca"
+    environment:
+      - REDIS_REPLICATION_MODE=master
+
+volumes:
+  poise_data:
+  poise_test_data:

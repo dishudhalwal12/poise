@@ -1,0 +1,27 @@
+### A published pose match result displayed in the Poise Gallery & Leaderboard.
+class: PoseMatch
+table: pose_match
+fields:
+  ### Optional reference template ID (null for local gallery poses).
+  templateId: int?
+  ### Public display name shown on the leaderboard.
+  userName: String
+  ### Public storage URL of the compressed WebP result photo (or Reel cover).
+  resultImageUrl: String
+  ### Match score from 0.0 to 100.0 computed by on-device ML Kit.
+  matchScore: double
+  ### Whether the cameraman held the phone level (within ±3°) at capture time.
+  wasLevel: bool, default=false
+  ### Whether this entry represents a multi-shot animated Reel sequence.
+  isReelSequence: bool, default=false
+  ### Authenticated user ID of the creator.
+  createdByUserId: String
+  ### Creation timestamp (UTC).
+  createdAt: DateTime, default=now
+indexes:
+  pose_match_score_idx:
+    fields: matchScore
+  pose_match_created_at_idx:
+    fields: createdAt
+  pose_match_template_idx:
+    fields: templateId
