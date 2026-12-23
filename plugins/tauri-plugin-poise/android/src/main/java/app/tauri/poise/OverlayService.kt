@@ -168,9 +168,15 @@ class OverlayService : Service() {
     private var appOpsWatcher: AppOpsManager.OnOpChangedListener? = null
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
-    private val rootPaddingPx: Int get() = dp(10) * 2
-    private val controlsFullPx: Int get() = dp(76)   // seek row (36) + button row (40)
-    private val controlsHiddenPx: Int get() = dp(40) // button row only
+    private val rootPaddingPx: Int get() = dp(6) * 2
+    private val controlsFullPx: Int get() = dp(98)   // gap (6) + pad (16) + seek row (36) + button row (40)
+    private val controlsHiddenPx: Int get() = dp(56) // pad (16) + button row only
+
+    private fun frameBorderFor(alpha: Float): GradientDrawable {
+        val strokeAlpha = if (alpha <= 0.01f) 0 else (alpha.coerceIn(0.2f, 1f) * 0x55).roundToInt()
+        val strokeColor = (strokeAlpha shl 24) or 0x00FFFFFF
+        return roundedBg(0x00000000, 16, strokeColor)
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -412,10 +418,10 @@ class OverlayService : Service() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            // Poise surface: deep matte #121214 (94% alpha), 24px radius,
-            // hairline border — same language as the app screens.
-            background = roundedBg(0xF2121214.toInt(), 24, 0x1FFFFFFF)
-            val pad = dp(10)
+            // Fully transparent root so lowering opacity reveals the live
+            // camera feed with NO gray/black backdrop behind the pose photo.
+            setBackgroundColor(0x00000000)
+            val pad = dp(6)
             setPadding(pad, pad, pad, pad)
         }
 
@@ -439,7 +445,9 @@ class OverlayService : Service() {
         }
         val imageFrame = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(imgW, imgH)
-            background = roundedBg(0xFF1A1A1E.toInt(), 16)
+            // Transparent frame interior — only a subtle hairline border marks
+            // the drag/pinch bounds so the subject behind is 100% clear.
+            background = frameBorderFor(opacity)
         }
         imageFrame.addView(image)
         var badgeView: TextView? = null
@@ -465,6 +473,19 @@ class OverlayService : Service() {
         root.addView(imageFrame)
         imageView = image
         this.imageFrame = imageFrame
+
+        // --- floating dark control pill container (separate from photo) ---
+        val controlsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(0xE0121214.toInt(), 20, 0x26FFFFFF)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(6)
+            }
+        }
 
         // --- opacity row ---
         val seekRow = LinearLayout(this).apply {
@@ -509,6 +530,7 @@ class OverlayService : Service() {
                 override fun onProgressChanged(s: SeekBar?, progress: Int, fromUser: Boolean) {
                     opacity = progress / 100f
                     imageView?.alpha = opacity
+                    imageFrame.background = frameBorderFor(opacity)
                     pct.text = "$progress%"
                     syncDiagnostics()
                 }
@@ -519,7 +541,7 @@ class OverlayService : Service() {
         seekRow.addView(label)
         seekRow.addView(seek)
         seekRow.addView(pct)
-        root.addView(seekRow)
+        controlsPanel.addView(seekRow)
         seekBar = seek
         opacityLabel = pct
 
@@ -546,7 +568,8 @@ class OverlayService : Service() {
         }
         lockButton = lockBtn
         hideButton = hideBtn
-        root.addView(btnRow)
+        controlsPanel.addView(btnRow)
+        root.addView(controlsPanel)
 
         lockBtn.setOnClickListener {
             locked = !locked
@@ -558,6 +581,10 @@ class OverlayService : Service() {
         }
         hideBtn.setOnClickListener {
             hidden = !hidden
+            (controlsPanel.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                lp.topMargin = if (hidden) 0 else dp(6)
+                controlsPanel.layoutParams = lp
+            }
             applyHiddenState(seekRow)
             hideBtn.text = if (hidden) "Show" else "Hide"
             hideBtn.contentDescription = hideBtn.text
@@ -620,11 +647,18 @@ class OverlayService : Service() {
         lockButton?.background = pillBg()
         opacity = DEFAULT_OPACITY
         imageView?.alpha = opacity
+        imageFrame?.background = frameBorderFor(opacity)
         seekBar?.progress = (opacity * 100).roundToInt()
         val initial = initialImageSize()
         if (hidden) {
             hidden = false
             hideButton?.text = "Hide"
+            (seekBar?.parent?.parent as? LinearLayout)?.let { panel ->
+                (panel.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                    lp.topMargin = dp(6)
+                    panel.layoutParams = lp
+                }
+            }
             imageView?.visibility = View.VISIBLE
             imageFrame?.visibility = View.VISIBLE
             seekRow.visibility = View.VISIBLE

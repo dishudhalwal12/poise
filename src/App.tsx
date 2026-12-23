@@ -19,6 +19,7 @@ import {
   type PhotoItem,
   type PhotoStatus,
 } from "./poise";
+import { PoseMatcherModal } from "./ml/PoseMatcherModal";
 import "./App.css";
 
 /* ---------------- icons (inline SVG, stroke 2) ---------------- */
@@ -118,6 +119,7 @@ export default function App() {
   const [pinterestOpen, setPinterestOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [mlItem, setMlItem] = useState<PhotoItem | null>(null);
   const dragStart = useRef<{ x: number; y: number; id: number } | null>(null);
   const itemsRef = useRef<PhotoItem[]>([]);
   useEffect(() => {
@@ -611,6 +613,7 @@ export default function App() {
 
           <div className="action-row detail-actions">
             <button className="pill-btn pill-purple" disabled={busy} onClick={() => void recreate(detailItem)}>Recreate</button>
+            <button className="pill-btn" disabled={busy} onClick={() => setMlItem(detailItem)}>ML Match &amp; Level</button>
             <button
               className="pill-btn"
               onClick={() => {
@@ -632,6 +635,19 @@ export default function App() {
           </div>
           {notice && <p className="notice">{notice}</p>}
         </div>
+        {mlItem && (
+          <PoseMatcherModal
+            imageUrl={mlItem.previewUrl}
+            poseTitle={`Pose #${poseNumberFor(mlItem)}`}
+            initialOpacityPct={opacityPct}
+            onClose={() => setMlItem(null)}
+            onLaunchNativeOverlay={() => {
+              const target = mlItem;
+              setMlItem(null);
+              void recreate(target);
+            }}
+          />
+        )}
         {undoToast}
         {bottomNav}
       </main>
