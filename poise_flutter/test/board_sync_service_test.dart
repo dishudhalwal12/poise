@@ -95,6 +95,18 @@ void main() {
       expect(extractPinId(imageUrl: 'https://i.pinimg.com/x.jpg'), id);
     });
 
+    test('pinImageKey extracts stable filename hash across renditions', () {
+      expect(
+        pinImageKey('https://i.pinimg.com/236x/65/ca/7a/65ca7a096fb3abc5d7ed9396ee4c4270.jpg'),
+        '65ca7a096fb3abc5d7ed9396ee4c4270',
+      );
+      expect(
+        pinImageKey('https://i.pinimg.com/736x/65/ca/7a/65ca7a096fb3abc5d7ed9396ee4c4270.jpg'),
+        '65ca7a096fb3abc5d7ed9396ee4c4270',
+      );
+      expect(pinImageKey('https://example.com/noext'), 'noext');
+    });
+
     test('relativeTimeLabel buckets', () {
       expect(relativeTimeLabel(null), 'never synced');
       expect(relativeTimeLabel(DateTime.now()), 'just now');

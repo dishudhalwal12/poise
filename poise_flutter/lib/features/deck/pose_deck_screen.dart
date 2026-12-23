@@ -23,6 +23,7 @@ class PoseDeckScreen extends ConsumerStatefulWidget {
     required this.onOpenSettings,
     required this.onImportNow,
     this.onCheckForNewPins,
+    this.onImportFullBoard,
     this.isLoadingTemplates = false,
   });
 
@@ -34,6 +35,10 @@ class PoseDeckScreen extends ConsumerStatefulWidget {
 
   /// Empty-deck manual Pinterest check. Null hides the button.
   final VoidCallback? onCheckForNewPins;
+
+  /// Opens the WebView full-board importer for the first linked board.
+  /// Null hides the button.
+  final VoidCallback? onImportFullBoard;
   final bool isLoadingTemplates;
 
   @override
@@ -430,6 +435,7 @@ class _PoseDeckScreenState extends ConsumerState<PoseDeckScreen> {
                       hasLinkedBoards: boardsState.hasBoards,
                       isCheckingPins: boardsState.isSyncing,
                       onCheckForNewPins: widget.onCheckForNewPins,
+                      onImportFullBoard: widget.onImportFullBoard,
                       wishlistCount: deck.wishlisted.length,
                       rejectedCount: deck.rejected.length,
                       onOpenWishlist: widget.onOpenWishlist,
@@ -511,6 +517,7 @@ class _EmptyDeckView extends StatelessWidget {
     this.hasLinkedBoards = false,
     this.isCheckingPins = false,
     this.onCheckForNewPins,
+    this.onImportFullBoard,
   });
 
   final int wishlistCount;
@@ -522,6 +529,7 @@ class _EmptyDeckView extends StatelessWidget {
   final bool hasLinkedBoards;
   final bool isCheckingPins;
   final VoidCallback? onCheckForNewPins;
+  final VoidCallback? onImportFullBoard;
 
   @override
   Widget build(BuildContext context) {
@@ -587,6 +595,25 @@ class _EmptyDeckView extends StatelessWidget {
                       child: Text(
                         isCheckingPins ? 'Checking…' : 'Check for new pins',
                         style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  if (hasLinkedBoards && onImportFullBoard != null) ...[
+                    OutlinedButton(
+                      onPressed: onImportFullBoard,
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: PoiseColors.surfaceElevated,
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: PoiseColors.border),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      child: const Text(
+                        'Import All Pins (WebView)',
+                        style: TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
                     const SizedBox(height: 10),

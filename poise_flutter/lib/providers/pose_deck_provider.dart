@@ -6,6 +6,8 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/utils/pose_ml_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:poise_client/poise_client.dart';
 
@@ -41,6 +43,7 @@ class DeckPoseItem {
     this.sourceType = 'local',
     this.sourceId,
     this.boardId,
+    this.imageKey,
   });
 
   final String id;
@@ -79,6 +82,10 @@ class DeckPoseItem {
   /// Linked Pinterest board id (`username/board-slug`), if any.
   final String? boardId;
 
+  /// Stable pinimg filename hash for dedup across RSS token ids and
+  /// web numeric ids (same image, different pin namespaces).
+  final String? imageKey;
+
   final String? category;
 
   String get sourceLabel => source == DeckPoseSource.community
@@ -109,6 +116,7 @@ class DeckPoseItem {
     'sourceType': sourceType,
     'sourceId': sourceId,
     'boardId': boardId,
+    'imageKey': imageKey,
   };
 
   factory DeckPoseItem.fromJson(Map<String, dynamic> json) {
@@ -143,6 +151,7 @@ class DeckPoseItem {
           (json['templateId'] as num?)?.toInt().toString() ??
           json['id'] as String?,
       boardId: json['boardId'] as String?,
+      imageKey: json['imageKey'] as String?,
     );
   }
 
@@ -169,6 +178,7 @@ class DeckPoseItem {
       sourceType: sourceType,
       sourceId: sourceId,
       boardId: boardId,
+      imageKey: imageKey,
     );
   }
 }
@@ -355,13 +365,10 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
     }
   }
 
-  int addLocalImages(
-    List<
-      ({Uint8List bytes, String? path, double aspectRatio, String? anglesJson})
-    >
-    picks,
+  List<DeckPoseItem> addLocalImages(
+    List<({String? path, double aspectRatio, String? anglesJson})> picks,
   ) {
-    if (picks.isEmpty) return 0;
+    if (picks.isEmpty) return const [];
 
     final now = DateTime.now();
     var nextPos =
@@ -388,7 +395,7 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
           aspectRatio: pick.aspectRatio.isFinite && pick.aspectRatio > 0
               ? pick.aspectRatio
               : 0.80,
-          localBytes: pick.bytes,
+          // File-backed only: raw bytes are never retained in memory.
           localFilePath: pick.path,
           anglesJson: pick.anglesJson,
           category: 'Local',
@@ -410,7 +417,28 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
       showOnboarding: false,
     );
     unawaited(_persist());
-    return newItems.length;
+    return newItems;
+  }
+
+  /// Extracts ML Kit angles for [items] in the background, one at a
+  /// time with a per-image timeout, updating each item in place via
+  /// [updateExtractedAngles]. Import/sync never wait on this: poses
+  /// are swipeable immediately with `anglesJson: null`, and the
+  /// camera screen extracts on demand when opened.
+  void scheduleAngleExtraction(List<DeckPoseItem> items) {
+    unawaited(() async {
+      for (final item in items) {
+        final path = item.localFilePath;
+        if (path == null || path.isEmpty) continue;
+        try {
+          final json = await PoseMlService.extractAnglesOrNullFromFile(path)
+              .timeout(const Duration(seconds: 8), onTimeout: () => null);
+          if (json != null) updateExtractedAngles(item.id, json);
+        } catch (_) {
+          // Leave anglesJson null; visual overlay still works.
+        }
+      }
+    }());
   }
 
   /// Inserts freshly synced Pinterest pins right after the currently
@@ -418,17 +446,23 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
   /// Dedup is absolute: any pin id already in the deck (any status,
   /// including rejected/wishlisted) is skipped entirely.
   /// Returns the number of pins actually inserted.
-  int insertPinterestPins(List<DeckPoseItem> pins) {
-    if (pins.isEmpty) return 0;
-    final existing = <String>{
+  List<DeckPoseItem> insertPinterestPins(List<DeckPoseItem> pins) {
+    if (pins.isEmpty) return const [];
+    final existingIds = <String>{
       for (final i in state.items)
         if (i.sourceType == 'pinterest' && i.sourceId != null) i.sourceId!,
     };
+    final existingKeys = <String>{
+      for (final i in state.items)
+        if (i.sourceType == 'pinterest' && i.imageKey != null) i.imageKey!,
+    };
     final fresh = [
       for (final p in pins)
-        if (p.sourceId == null || !existing.contains(p.sourceId)) p,
+        if ((p.sourceId == null || !existingIds.contains(p.sourceId)) &&
+            (p.imageKey == null || !existingKeys.contains(p.imageKey)))
+          p,
     ];
-    if (fresh.isEmpty) return 0;
+    if (fresh.isEmpty) return const [];
 
     final pendingSorted = state.pending;
     if (pendingSorted.isEmpty) {
@@ -444,7 +478,7 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
       ];
       state = state.copyWith(items: [...state.items, ...placed]);
       unawaited(_persist());
-      return placed.length;
+      return placed;
     }
 
     final current = pendingSorted.first;
@@ -467,7 +501,7 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
       ],
     );
     unawaited(_persist());
-    return placed.length;
+    return placed;
   }
 
   void updateExtractedAngles(String id, String anglesJson) {
@@ -550,8 +584,16 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
     if (eligible.isEmpty) return 0;
 
     eligible.shuffle(_random);
+    // Append after the live pending queue instead of renumbering from
+    // 0, so reshuffled poses can never collide with pending positions.
+    final startPos =
+        state.pending.fold<int>(
+          -1,
+          (m, i) => i.queuePosition > m ? i.queuePosition : m,
+        ) +
+        1;
     final newPositions = <String, int>{
-      for (var i = 0; i < eligible.length; i++) eligible[i].id: i,
+      for (var i = 0; i < eligible.length; i++) eligible[i].id: startPos + i,
     };
 
     state = state.copyWith(

@@ -27,7 +27,7 @@ class OnboardingScreen extends StatelessWidget {
 
   /// Optional Pinterest board sync from first launch. When null the field
   /// is hidden (keeps the widget usable in previews/tests).
-  final Future<void> Function(String url)? onSyncBoardUrl;
+  final Future<bool> Function(String url)? onSyncBoardUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +35,14 @@ class OnboardingScreen extends StatelessWidget {
       body: DecoratedBox(
         decoration: const BoxDecoration(gradient: poiseOnboardingGradient),
         child: SafeArea(
-          child: Column(
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              keyboardDismissBehavior:
+                  ScrollViewKeyboardDismissBehavior.onDrag,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: IntrinsicHeight(
+                  child: Column(
             children: [
               const SizedBox(height: 28),
               const Text(
@@ -196,6 +203,10 @@ class OnboardingScreen extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+          ),
+          ),
+          ),
           ),
         ),
       ),
@@ -404,7 +415,7 @@ class _FloatingBadge extends StatelessWidget {
 class _OnboardingBoardField extends StatefulWidget {
   const _OnboardingBoardField({required this.onSync});
 
-  final Future<void> Function(String url) onSync;
+  final Future<bool> Function(String url) onSync;
 
   @override
   State<_OnboardingBoardField> createState() => _OnboardingBoardFieldState();
@@ -425,8 +436,8 @@ class _OnboardingBoardFieldState extends State<_OnboardingBoardField> {
     if (url.isEmpty || _busy) return;
     setState(() => _busy = true);
     try {
-      await widget.onSync(url);
-      if (mounted) _ctrl.clear();
+      final ok = await widget.onSync(url);
+      if (ok && mounted) _ctrl.clear();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -434,53 +445,49 @@ class _OnboardingBoardFieldState extends State<_OnboardingBoardField> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(
-          controller: _ctrl,
-          keyboardType: TextInputType.url,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _submit(),
-          style: const TextStyle(color: Colors.white, fontSize: 14),
-          decoration: InputDecoration(
-            hintText: 'Paste a Pinterest board URL',
-            hintStyle: const TextStyle(color: Color(0x99FFFFFF)),
-            filled: true,
-            fillColor: const Color(0xCC121214),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(999),
-              borderSide: const BorderSide(color: PoiseColors.border),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(999),
-              borderSide: const BorderSide(color: PoiseColors.border),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(999),
-              borderSide: const BorderSide(color: PoiseColors.purpleHi),
-            ),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          ),
-        ),
-        const SizedBox(height: 10),
-        FilledButton(
-          onPressed: _busy ? null : _submit,
-          style: FilledButton.styleFrom(
-            backgroundColor: PoiseColors.purpleHi,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(999),
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xCC121214),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: PoiseColors.border),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _ctrl,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.go,
+              onSubmitted: (_) => _submit(),
+              style: const TextStyle(color: Colors.white, fontSize: 14),
+              decoration: const InputDecoration(
+                hintText: 'Paste a Pinterest board URL',
+                hintStyle: TextStyle(color: Color(0x99FFFFFF)),
+                border: InputBorder.none,
+                isDense: true,
+              ),
             ),
           ),
-          child: Text(
-            _busy ? 'Syncing…' : 'Sync Board',
-            style: const TextStyle(fontWeight: FontWeight.w700),
+          const SizedBox(width: 8),
+          FilledButton(
+            onPressed: _busy ? null : _submit,
+            style: FilledButton.styleFrom(
+              backgroundColor: PoiseColors.purpleHi,
+              foregroundColor: Colors.white,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+            child: Text(
+              _busy ? 'Syncing…' : 'Sync',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

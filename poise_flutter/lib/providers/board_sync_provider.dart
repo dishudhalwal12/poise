@@ -8,7 +8,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/utils/board_sync_service.dart';
-import '../core/utils/pose_ml_service.dart';
 import 'pose_deck_provider.dart';
 
 /// A Pinterest board linked by the user for live sync.
@@ -242,6 +241,143 @@ class BoardSyncNotifier extends Notifier<BoardSyncState> {
   /// Pinterest must never be hammered by a clock. The next manual or
   /// event-driven trigger is the retry, and the 45s cooldown below
   /// (plus conditional requests) keeps request volume minimal.
+  /// Downloads pins to local files and builds deck items with null
+  /// angles. Angle extraction happens afterwards in the background
+  /// via the deck provider, so import/sync never block on ML Kit.
+  Future<List<DeckPoseItem>> _downloadPins(
+    LinkedBoard board,
+    String displayName,
+    List<BoardPin> pins,
+  ) async {
+    final docs = await getApplicationDocumentsDirectory();
+    final libDir = Directory('${docs.path}/library');
+    await libDir.create(recursive: true);
+    final now = DateTime.now();
+    final items = <DeckPoseItem>[];
+    // Download in small batches so a big board does not flood the radio.
+    for (var start = 0; start < pins.length; start += 4) {
+      final batch = pins.skip(start).take(4);
+      final downloaded = await Future.wait(
+        batch.map((pin) async {
+          final dest = '${libDir.path}/pin_${pin.pinId}.jpg';
+          final ok = await _service.downloadFirstOk([
+            upgradePinImageUrl(pin.imageUrl),
+            pin.imageUrl,
+          ], dest);
+          return ok ? (pin, dest) : null;
+        }),
+      );
+      for (final entry in downloaded.whereType<(BoardPin, String)>()) {
+        final (pin, dest) = entry;
+        var aspect = 0.80;
+        try {
+          final bytes = await File(dest).readAsBytes();
+          final codec = await ui.instantiateImageCodec(bytes);
+          final frame = await codec.getNextFrame();
+          if (frame.image.height > 0) {
+            aspect = frame.image.width / frame.image.height;
+          }
+          frame.image.dispose();
+          codec.dispose();
+        } catch (_) {
+          // Keep the fallback aspect.
+        }
+        items.add(
+          DeckPoseItem(
+            id: 'pin_${pin.pinId}',
+            source: DeckPoseSource.local,
+            status: DeckPoseStatus.pending,
+            importedAt: now,
+            lastActionAt: now,
+            queuePosition: 0,
+            aspectRatio: aspect,
+            localFilePath: dest,
+            category: displayName,
+            sourceType: 'pinterest',
+            sourceId: pin.pinId,
+            boardId: board.id,
+            imageKey: pin.imageKey,
+          ),
+        );
+      }
+    }
+    return items;
+  }
+
+  /// Imports pins discovered by the in-app WebView collector (full-board
+  /// import beyond the 25-pin RSS window). Dedup and merge rules are
+  /// identical to RSS sync: existing pin ids in any status are skipped.
+  Future<SyncOutcome> importWebPins(
+    LinkedBoard board,
+    List<BoardPin> pins,
+  ) async {
+    if (state.syncingBoardId != null) {
+      return SyncOutcome(
+        boardId: board.id,
+        newCount: 0,
+        fetchedCount: pins.length,
+        skipped: true,
+      );
+    }
+    state = state.copyWith(syncingBoardId: board.id);
+    try {
+      final existingPinIds = <String>{
+        for (final item in ref.read(poseDeckProvider).items)
+          if (item.sourceType == 'pinterest' && item.sourceId != null)
+            item.sourceId!,
+      };
+      final seen = <String>{};
+      final existingImageKeys = <String>{
+        for (final item in ref.read(poseDeckProvider).items)
+          if (item.sourceType == 'pinterest' && item.imageKey != null)
+            item.imageKey!,
+      };
+      final freshPins = [
+        for (final pin in pins)
+          if (!existingPinIds.contains(pin.pinId) &&
+              (pin.imageKey == null ||
+                  !existingImageKeys.contains(pin.imageKey)) &&
+              seen.add(pin.pinId))
+            pin,
+      ];
+      final displayName = board.displayName.isNotEmpty
+          ? board.displayName
+          : board.id;
+      final newItems = await _downloadPins(board, displayName, freshPins);
+      final deckNotifier = ref.read(poseDeckProvider.notifier);
+      final placed = newItems.isNotEmpty
+          ? deckNotifier.insertPinterestPins(newItems)
+          : const <DeckPoseItem>[];
+      if (placed.isNotEmpty) {
+        deckNotifier.scheduleAngleExtraction(placed);
+      }
+      final current =
+          state.boards.where((b) => b.id == board.id).firstOrNull ?? board;
+      _replaceBoard(
+        current.copyWith(
+          lastSyncedAt: DateTime.now(),
+          lastStatus: 'ok',
+          clearError: true,
+          pinCount: pins.length,
+        ),
+      );
+      return SyncOutcome(
+        boardId: board.id,
+        newCount: placed.length,
+        fetchedCount: pins.length,
+      );
+    } catch (e) {
+      return SyncOutcome(
+        boardId: board.id,
+        newCount: 0,
+        fetchedCount: pins.length,
+        errorMessage: e.toString(),
+      );
+    } finally {
+      state = state.copyWith(clearSyncing: true);
+    }
+  }
+
   Future<SyncOutcome> syncBoard(String boardId, {bool force = false}) async {
     final board = state.boards.where((b) => b.id == boardId).firstOrNull;
     if (board == null) {
@@ -314,76 +450,27 @@ class BoardSyncNotifier extends Notifier<BoardSyncState> {
           if (item.sourceType == 'pinterest' && item.sourceId != null)
             item.sourceId!,
       };
+      final existingImageKeys = <String>{
+        for (final item in ref.read(poseDeckProvider).items)
+          if (item.sourceType == 'pinterest' && item.imageKey != null)
+            item.imageKey!,
+      };
       final freshPins = [
         for (final pin in fetched.pins)
-          if (!existingPinIds.contains(pin.pinId)) pin,
+          if (!existingPinIds.contains(pin.pinId) &&
+              (pin.imageKey == null ||
+                  !existingImageKeys.contains(pin.imageKey)))
+            pin,
       ];
 
-      final docs = await getApplicationDocumentsDirectory();
-      final libDir = Directory('${docs.path}/library');
-      await libDir.create(recursive: true);
-
-      final now = DateTime.now();
-      final newItems = <DeckPoseItem>[];
-      // Download in small batches so a big board does not flood the radio.
-      for (var start = 0; start < freshPins.length; start += 4) {
-        final batch = freshPins.skip(start).take(4);
-        final downloaded = await Future.wait(
-          batch.map((pin) async {
-            final dest = '${libDir.path}/pin_${pin.pinId}.jpg';
-            final ok = await _service.downloadFirstOk([
-              upgradePinImageUrl(pin.imageUrl),
-              pin.imageUrl,
-            ], dest);
-            return ok ? (pin, dest) : null;
-          }),
-        );
-        for (final entry in downloaded.whereType<(BoardPin, String)>()) {
-          final (pin, dest) = entry;
-          // Angle extraction is best-effort: a pin with no detectable
-          // person still joins the deck with null angles.
-          String? anglesJson;
-          try {
-            anglesJson = await PoseMlService.extractAnglesOrNullFromFile(dest);
-          } catch (_) {
-            anglesJson = null;
-          }
-          var aspect = 0.80;
-          try {
-            final bytes = await File(dest).readAsBytes();
-            final codec = await ui.instantiateImageCodec(bytes);
-            final frame = await codec.getNextFrame();
-            if (frame.image.height > 0) {
-              aspect = frame.image.width / frame.image.height;
-            }
-            frame.image.dispose();
-            codec.dispose();
-          } catch (_) {
-            // Keep the fallback aspect.
-          }
-          newItems.add(
-            DeckPoseItem(
-              id: 'pin_${pin.pinId}',
-              source: DeckPoseSource.local,
-              status: DeckPoseStatus.pending,
-              importedAt: now,
-              lastActionAt: now,
-              queuePosition: 0,
-              aspectRatio: aspect,
-              localFilePath: dest,
-              anglesJson: anglesJson,
-              category: displayName,
-              sourceType: 'pinterest',
-              sourceId: pin.pinId,
-              boardId: board.id,
-            ),
-          );
-        }
-      }
-
-      final inserted = newItems.isNotEmpty
+      final newItems = await _downloadPins(board, displayName, freshPins);
+      final placed = newItems.isNotEmpty
           ? deckNotifier.insertPinterestPins(newItems)
-          : 0;
+          : const <DeckPoseItem>[];
+      final inserted = placed.length;
+      if (placed.isNotEmpty) {
+        deckNotifier.scheduleAngleExtraction(placed);
+      }
 
       _replaceBoard(
         board.copyWith(

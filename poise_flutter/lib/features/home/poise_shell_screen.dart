@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // ignore: deprecated_member_use
@@ -14,11 +13,11 @@ import 'package:path_provider/path_provider.dart';
 import '../../core/theme/poise_theme.dart';
 import '../../core/utils/board_sync_service.dart';
 import '../../providers/board_sync_provider.dart';
-import '../../core/utils/pose_ml_service.dart';
 import '../../providers/pose_deck_provider.dart';
 import '../../providers/pose_templates_provider.dart';
 import '../camera/pose_camera_screen.dart';
 import '../deck/import_library_screen.dart';
+import '../deck/pinterest_board_import_screen.dart';
 import '../deck/pose_deck_screen.dart';
 import '../deck/pose_detail_screen.dart';
 import '../deck/wishlist_screen.dart';
@@ -138,6 +137,20 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
     );
   }
 
+  Future<void> _openFullBoardImport() async {
+    final board = ref.read(boardSyncProvider).boards.firstOrNull;
+    if (board == null || !mounted) return;
+    final count = await Navigator.of(context).push<int>(
+      MaterialPageRoute<int>(
+        builder: (_) => PinterestBoardImportWebView(board: board),
+      ),
+    );
+    if (!mounted || count == null || count == 0) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Imported $count pins')));
+  }
+
   Future<dynamic> _onShareMethodCall(MethodCall call) async {
     if (call.method == 'sharedText') {
       final text = call.arguments as String?;
@@ -168,18 +181,18 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
     await _syncBoardFromUrl(text, goToFeedOnSuccess: false);
   }
 
-  Future<void> _syncBoardFromUrl(
+  Future<bool> _syncBoardFromUrl(
     String url, {
     required bool goToFeedOnSuccess,
   }) async {
     try {
       final outcome = await ref.read(boardSyncProvider.notifier).linkBoard(url);
-      if (!mounted) return;
+      if (!mounted) return false;
       if (outcome.isError) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Sync failed: ${outcome.errorMessage}')),
         );
-        return;
+        return false;
       }
       if (goToFeedOnSuccess) {
         ref.read(poseDeckProvider.notifier).dismissOnboarding();
@@ -194,6 +207,7 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
           ),
         ),
       );
+      return true;
     } on BoardSyncException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -207,6 +221,7 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
         ).showSnackBar(SnackBar(content: Text('Sync failed: $e')));
       }
     }
+    return false;
   }
 
   Future<void> _importLocalPhotos() async {
@@ -228,16 +243,8 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
         return;
       }
 
-      var noPersonCount = 0;
       final picks =
-          <
-            ({
-              Uint8List bytes,
-              String? path,
-              double aspectRatio,
-              String? anglesJson,
-            })
-          >[];
+          <({String? path, double aspectRatio, String? anglesJson})>[];
 
       // Copy picks into app-private storage first: picker cache paths do
       // not survive a restart, copied files do (persistence fix).
@@ -266,36 +273,31 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
           // Keep the 0.80 fallback aspect for undecodable images.
         }
 
-        String? anglesJson;
-        if (!kIsWeb && PoseMlService.isSupported) {
-          anglesJson = await PoseMlService.extractAnglesOrNullFromFile(
-            stored.path,
-          );
-          if (anglesJson == null) noPersonCount++;
-        }
+        // No ML extraction on the import path: photos join the deck
+        // immediately (anglesJson null) and extraction runs in the
+        // background afterwards via scheduleAngleExtraction.
         picks.add((
-          bytes: bytes,
           path: stored.path,
           aspectRatio: aspectRatio,
-          anglesJson: anglesJson,
+          anglesJson: null,
         ));
       }
 
-      final added = ref.read(poseDeckProvider.notifier).addLocalImages(picks);
+      final deckNotifier = ref.read(poseDeckProvider.notifier);
+      final addedItems = deckNotifier.addLocalImages(picks);
+      final added = addedItems.length;
+      if (addedItems.isNotEmpty) {
+        deckNotifier.scheduleAngleExtraction(addedItems);
+      }
       if (!mounted) return;
       setState(() {
         _isImporting = false;
         _tab = _PoiseTab.feed;
       });
 
-      final warning = noPersonCount > 0
-          ? ' · $noPersonCount photo${noPersonCount == 1 ? '' : 's'} had no detected person (overlay only)'
-          : '';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Imported $added photo${added == 1 ? '' : 's'}$warning',
-          ),
+          content: Text('Imported $added photo${added == 1 ? '' : 's'}'),
         ),
       );
     } catch (e) {
@@ -314,7 +316,7 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
     ref.read(poseDeckProvider.notifier).markRecreateSelected(item.id);
 
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      MaterialPageRoute<int>(
         builder: (_) => PoseCameraScreen(
           deckItem: item,
           initialOpacity: opacity,
@@ -382,6 +384,7 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
         onOpenSettings: () => setState(() => _tab = _PoiseTab.settings),
         onImportNow: _importLocalPhotos,
         onCheckForNewPins: _manualCheckFromEmptyDeck,
+        onImportFullBoard: _openFullBoardImport,
       ),
       _PoiseTab.wishlist => WishlistScreen(
         onOpenDetail: (item) => _openDetail(item, _PoiseTab.wishlist),

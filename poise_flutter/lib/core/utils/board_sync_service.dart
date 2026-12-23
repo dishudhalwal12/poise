@@ -72,12 +72,34 @@ class BoardPin {
     required this.title,
     required this.imageUrl,
     this.linkUrl,
+    this.imageKey,
   });
 
   final String pinId;
   final String title;
   final String imageUrl;
   final String? linkUrl;
+
+  /// Stable per-image key derived from the pinimg URL filename hash.
+  /// The same pin appears under an opaque token id in RSS links but a
+  /// numeric id in web DOM/XHR payloads; the image hash is identical
+  /// across 236x/736x/originals renditions, so dedup keys on this.
+  final String? imageKey;
+}
+
+/// Extracts the stable image key (filename without extension) from a
+/// pinimg URL, e.g. `65ca7a096fb3abc5d7ed9396ee4c4270` from
+/// `https://i.pinimg.com/736x/65/ca/7a/65ca7a096fb3abc5d7ed9396ee4c4270.jpg`.
+/// Returns null when the URL has no usable filename.
+String? pinImageKey(String imageUrl) {
+  final uri = Uri.tryParse(imageUrl);
+  final name = uri == null || uri.pathSegments.isEmpty
+      ? null
+      : uri.pathSegments.last;
+  if (name == null || name.isEmpty) return null;
+  final dot = name.lastIndexOf('.');
+  final key = dot > 0 ? name.substring(0, dot) : name;
+  return key.isEmpty ? null : key;
 }
 
 class BoardFetchResult {
@@ -187,6 +209,7 @@ BoardFetchResult parseBoardRss(String xml) {
         title: _xmlUnescape(tag(block, 'title')),
         imageUrl: imgUrl,
         linkUrl: link.isEmpty ? null : link,
+        imageKey: pinImageKey(imgUrl),
       ),
     );
   }

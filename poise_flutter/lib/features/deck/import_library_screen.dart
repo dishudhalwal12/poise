@@ -13,6 +13,7 @@ import '../../providers/pose_templates_provider.dart';
 import '../../screens/sign_in_screen.dart';
 import '../../widgets/deck_pose_image.dart';
 import '../onboarding/onboarding_screen.dart';
+import 'pinterest_board_import_screen.dart';
 import '../templates/create_template_sheet.dart';
 
 /// Faithfully ported Import / Library screen from the teammate's repo, enhanced
@@ -79,6 +80,16 @@ class _ImportLibraryScreenState extends ConsumerState<ImportLibraryScreen> {
     } finally {
       if (mounted) setState(() => _pinBusy = false);
     }
+  }
+
+  Future<void> _openWebImport(LinkedBoard board) async {
+    final count = await Navigator.of(context).push<int>(
+      MaterialPageRoute<int>(
+        builder: (_) => PinterestBoardImportWebView(board: board),
+      ),
+    );
+    if (!mounted || count == null || count == 0) return;
+    _showSnack('Imported $count pins');
   }
 
   Future<void> _syncExistingBoard(String boardId) async {
@@ -364,8 +375,11 @@ class _ImportLibraryScreenState extends ConsumerState<ImportLibraryScreen> {
                           borderRadius: BorderRadius.circular(18),
                           border: Border.all(color: PoiseColors.border),
                         ),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            Row(
+                              children: [
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -392,6 +406,14 @@ class _ImportLibraryScreenState extends ConsumerState<ImportLibraryScreen> {
                                           : PoiseColors.inkSecondary,
                                     ),
                                   ),
+                                  const SizedBox(height: 2),
+                                  const Text(
+                                    'RSS syncs latest 25 · Use Full Import for older pins',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: PoiseColors.inkMuted,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -409,6 +431,20 @@ class _ImportLibraryScreenState extends ConsumerState<ImportLibraryScreen> {
                                 foregroundColor: PoiseColors.error,
                               ),
                               child: const Text('Unlink'),
+                            ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: () => _openWebImport(board),
+                                icon: const Icon(
+                                  Icons.open_in_browser_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('Import All Pins (WebView)'),
+                              ),
                             ),
                           ],
                         ),
