@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/poise_theme.dart';
+import '../../providers/board_sync_provider.dart';
 import '../../providers/pose_deck_provider.dart';
 import '../../widgets/deck_pose_image.dart';
 
@@ -21,6 +22,7 @@ class PoseDeckScreen extends ConsumerStatefulWidget {
     required this.onOpenWishlist,
     required this.onOpenSettings,
     required this.onImportNow,
+    this.onCheckForNewPins,
     this.isLoadingTemplates = false,
   });
 
@@ -29,6 +31,9 @@ class PoseDeckScreen extends ConsumerStatefulWidget {
   final VoidCallback onOpenWishlist;
   final VoidCallback onOpenSettings;
   final VoidCallback onImportNow;
+
+  /// Empty-deck manual Pinterest check. Null hides the button.
+  final VoidCallback? onCheckForNewPins;
   final bool isLoadingTemplates;
 
   @override
@@ -68,6 +73,7 @@ class _PoseDeckScreenState extends ConsumerState<PoseDeckScreen> {
   @override
   Widget build(BuildContext context) {
     final deck = ref.watch(poseDeckProvider);
+    final boardsState = ref.watch(boardSyncProvider);
     final pending = deck.pending;
     final current = pending.isNotEmpty ? pending.first : null;
     final poseNumber = current != null ? deck.poseNumberFor(current) : 0;
@@ -421,6 +427,9 @@ class _PoseDeckScreenState extends ConsumerState<PoseDeckScreen> {
                       ),
                     )
                   : _EmptyDeckView(
+                      hasLinkedBoards: boardsState.hasBoards,
+                      isCheckingPins: boardsState.isSyncing,
+                      onCheckForNewPins: widget.onCheckForNewPins,
                       wishlistCount: deck.wishlisted.length,
                       rejectedCount: deck.rejected.length,
                       onOpenWishlist: widget.onOpenWishlist,
@@ -499,6 +508,9 @@ class _EmptyDeckView extends StatelessWidget {
     required this.onImportMore,
     required this.onShuffle,
     required this.onOpenSettings,
+    this.hasLinkedBoards = false,
+    this.isCheckingPins = false,
+    this.onCheckForNewPins,
   });
 
   final int wishlistCount;
@@ -507,6 +519,9 @@ class _EmptyDeckView extends StatelessWidget {
   final VoidCallback onImportMore;
   final VoidCallback onShuffle;
   final VoidCallback onOpenSettings;
+  final bool hasLinkedBoards;
+  final bool isCheckingPins;
+  final VoidCallback? onCheckForNewPins;
 
   @override
   Widget build(BuildContext context) {
@@ -540,12 +555,42 @@ class _EmptyDeckView extends StatelessWidget {
               'No poses left to review.',
               style: TextStyle(color: PoiseColors.inkSecondary, fontSize: 14),
             ),
+            if (hasLinkedBoards) ...[
+              const SizedBox(height: 8),
+              Text(
+                isCheckingPins
+                    ? 'Checking for new pins…'
+                    : 'All caught up · no new pins yet',
+                style: const TextStyle(
+                  color: PoiseColors.inkSecondary,
+                  fontSize: 13,
+                ),
+              ),
+            ],
             const SizedBox(height: 20),
             SizedBox(
               width: 260,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (hasLinkedBoards && onCheckForNewPins != null) ...[
+                    FilledButton(
+                      onPressed: isCheckingPins ? null : onCheckForNewPins,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: PoiseColors.purpleHi,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      child: Text(
+                        isCheckingPins ? 'Checking…' : 'Check for new pins',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                   OutlinedButton(
                     onPressed: onOpenWishlist,
                     style: OutlinedButton.styleFrom(

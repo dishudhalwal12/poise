@@ -47,9 +47,7 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
   bool _isImporting = false;
   String? _onboardNotice;
   Timer? _toastTimer;
-  Timer? _boardSyncTimer;
-  DateTime? _lastBoardSyncAt;
-  ProviderSubscription<BoardSyncState>? _boardSub;
+  ProviderSubscription<PoseDeckState>? _deckSub;
 
   static const MethodChannel _shareChannel = MethodChannel(
     'poise/share_intent',
@@ -60,11 +58,16 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _shareChannel.setMethodCallHandler(_onShareMethodCall);
-    _boardSub = ref.listenManual<BoardSyncState>(boardSyncProvider, (
-      _,
+    // Event-driven Pinterest sync: fire once when the swipe deck
+    // transitions pending -> empty. The provider's 45s cooldown and
+    // in-flight lock stop any refetch loop; there is no timer poll.
+    _deckSub = ref.listenManual<PoseDeckState>(poseDeckProvider, (
+      prev,
       next,
     ) {
-      _syncBoardTimerFor(next.hasBoards);
+      if (prev != null && prev.pending.isNotEmpty && next.pending.isEmpty) {
+        unawaited(_onDeckEmptied());
+      }
     });
     unawaited(_checkPendingNativeShare());
   }
@@ -72,8 +75,7 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
   @override
   void dispose() {
     _toastTimer?.cancel();
-    _boardSyncTimer?.cancel();
-    _boardSub?.close();
+    _deckSub?.close();
     WidgetsBinding.instance.removeObserver(this);
     _shareChannel.setMethodCallHandler(null);
     super.dispose();
@@ -84,34 +86,56 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
     if (state == AppLifecycleState.resumed) {
       unawaited(_checkPendingNativeShare());
       _maybeAutoSyncOnResume();
-      _syncBoardTimerFor(ref.read(boardSyncProvider).hasBoards);
-    } else {
-      // Paused/backgrounded: stop the foreground poll entirely.
-      _boardSyncTimer?.cancel();
-      _boardSyncTimer = null;
     }
+    // No background work on pause: Pinterest is never timer-polled.
   }
 
-  void _syncBoardTimerFor(bool hasBoards) {
-    if (!hasBoards) {
-      _boardSyncTimer?.cancel();
-      _boardSyncTimer = null;
-      return;
-    }
-    _boardSyncTimer ??= Timer.periodic(const Duration(seconds: 60), (_) {
-      _maybeAutoSyncOnResume();
-    });
-  }
-
+  /// Resume/cold-start check only: sync when the most recent board
+  /// sync is over 5 minutes old (or never happened). The provider's
+  /// 45s per-board cooldown still applies on top of this.
   void _maybeAutoSyncOnResume() {
-    if (!ref.read(boardSyncProvider).hasBoards) return;
-    final now = DateTime.now();
-    final last = _lastBoardSyncAt;
-    if (last != null && now.difference(last) < const Duration(seconds: 15)) {
+    final boards = ref.read(boardSyncProvider).boards;
+    if (boards.isEmpty) return;
+    final latest = boards
+        .map((b) => b.lastSyncedAt)
+        .whereType<DateTime>()
+        .fold<DateTime?>(
+          null,
+          (latest, d) => latest == null || d.isAfter(latest) ? d : latest,
+        );
+    if (latest != null &&
+        DateTime.now().difference(latest) < const Duration(minutes: 5)) {
       return;
     }
-    _lastBoardSyncAt = now;
     unawaited(ref.read(boardSyncProvider.notifier).syncAll());
+  }
+
+  Future<void> _onDeckEmptied() async {
+    if (!ref.read(boardSyncProvider).hasBoards) return;
+    // One silent attempt. New pins (if any) insert straight into the
+    // deck and the feed rebuilds by itself; with none new, the empty
+    // state shows "All caught up" plus a manual check button.
+    await ref.read(boardSyncProvider.notifier).syncAll();
+  }
+
+  Future<void> _manualCheckFromEmptyDeck() async {
+    final outcomes = await ref
+        .read(boardSyncProvider.notifier)
+        .syncAll(force: true);
+    if (!mounted) return;
+    final added = outcomes.fold<int>(0, (sum, o) => sum + o.newCount);
+    final firstError = outcomes.where((o) => o.isError).firstOrNull;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          firstError != null
+              ? 'Sync failed: ${firstError.errorMessage}'
+              : added > 0
+              ? 'Synced · +$added new poses'
+              : 'Board up to date',
+        ),
+      ),
+    );
   }
 
   Future<dynamic> _onShareMethodCall(MethodCall call) async {
@@ -157,7 +181,6 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
         );
         return;
       }
-      _lastBoardSyncAt = DateTime.now();
       if (goToFeedOnSuccess) {
         ref.read(poseDeckProvider.notifier).dismissOnboarding();
         setState(() => _tab = _PoiseTab.feed);
@@ -358,6 +381,7 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
         onOpenWishlist: () => setState(() => _tab = _PoiseTab.wishlist),
         onOpenSettings: () => setState(() => _tab = _PoiseTab.settings),
         onImportNow: _importLocalPhotos,
+        onCheckForNewPins: _manualCheckFromEmptyDeck,
       ),
       _PoiseTab.wishlist => WishlistScreen(
         onOpenDetail: (item) => _openDetail(item, _PoiseTab.wishlist),

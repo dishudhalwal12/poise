@@ -82,7 +82,7 @@ class _ImportLibraryScreenState extends ConsumerState<ImportLibraryScreen> {
   }
 
   Future<void> _syncExistingBoard(String boardId) async {
-    final outcome = await ref.read(boardSyncProvider.notifier).syncBoard(boardId);
+    final outcome = await ref.read(boardSyncProvider.notifier).syncBoard(boardId, force: true);
     if (!mounted) return;
     _showSnack(
       outcome.isError

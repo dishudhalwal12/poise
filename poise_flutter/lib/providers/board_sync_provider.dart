@@ -22,6 +22,8 @@ class LinkedBoard {
     this.lastStatus = 'never',
     this.lastError,
     this.pinCount = 0,
+    this.etag,
+    this.lastModified,
   });
 
   final String id;
@@ -33,6 +35,11 @@ class LinkedBoard {
   final String? lastError;
   final int pinCount;
 
+  /// HTTP validators from the last 200 response, when Pinterest sends
+  /// them. Sent back as If-None-Match / If-Modified-Since next sync.
+  final String? etag;
+  final String? lastModified;
+
   LinkedBoard copyWith({
     String? displayName,
     DateTime? lastSyncedAt,
@@ -40,6 +47,8 @@ class LinkedBoard {
     String? lastError,
     bool clearError = false,
     int? pinCount,
+    String? etag,
+    String? lastModified,
   }) {
     return LinkedBoard(
       id: id,
@@ -50,6 +59,8 @@ class LinkedBoard {
       lastStatus: lastStatus ?? this.lastStatus,
       lastError: clearError ? null : (lastError ?? this.lastError),
       pinCount: pinCount ?? this.pinCount,
+      etag: etag ?? this.etag,
+      lastModified: lastModified ?? this.lastModified,
     );
   }
 
@@ -62,6 +73,8 @@ class LinkedBoard {
     'lastStatus': lastStatus,
     'lastError': lastError,
     'pinCount': pinCount,
+    'etag': etag,
+    'lastModified': lastModified,
   };
 
   factory LinkedBoard.fromJson(Map<String, dynamic> json) {
@@ -76,6 +89,8 @@ class LinkedBoard {
       lastStatus: json['lastStatus'] as String? ?? 'never',
       lastError: json['lastError'] as String?,
       pinCount: (json['pinCount'] as num?)?.toInt() ?? 0,
+      etag: json['etag'] as String?,
+      lastModified: json['lastModified'] as String?,
     );
   }
 }
@@ -109,12 +124,21 @@ class SyncOutcome {
     required this.newCount,
     required this.fetchedCount,
     this.errorMessage,
+    this.skipped = false,
+    this.notModified = false,
   });
 
   final String boardId;
   final int newCount;
   final int fetchedCount;
   final String? errorMessage;
+
+  /// True when no request was made (45s cooldown or a sync already
+  /// in flight for this board).
+  final bool skipped;
+
+  /// True when Pinterest answered 304 to our conditional request.
+  final bool notModified;
 
   bool get isError => errorMessage != null;
 }
@@ -126,11 +150,13 @@ final boardSyncProvider =
 
 /// Owns linked Pinterest boards and the sync cadence helpers.
 ///
-/// Cadence (driven from the shell lifecycle):
-/// - instant sync on link / manual "Sync now"
-/// - auto-sync on app resume, throttled to once per 15s by the shell
-/// - foreground poll every 60s while boards are linked (shell-owned timer)
-/// - retryable failures (429/5xx/timeout) back off 2s → 4s → 8s here
+/// Cadence (event-driven only — Pinterest is never timer-polled):
+/// - instant sync on link / manual "Sync now" (force)
+/// - silent sync when the swipe deck empties (shell listener, force=false)
+/// - resume check only when the last sync is over 5 minutes old
+/// Every sync honours a 45s per-board cooldown and a single in-flight
+/// lock unless forced. Failures are single-attempt and surfaced via
+/// the board's lastError/outcome; the next user-triggered sync retries.
 class BoardSyncNotifier extends Notifier<BoardSyncState> {
   static const _prefsKey = 'poise_boards_v1';
   final BoardSyncService _service = const BoardSyncService();
@@ -200,7 +226,7 @@ class BoardSyncNotifier extends Notifier<BoardSyncState> {
       state = state.copyWith(boards: [...state.boards, board]);
       await _persist();
     }
-    return syncBoard(board.id);
+    return syncBoard(board.id, force: true);
   }
 
   void unlinkBoard(String boardId) {
@@ -212,22 +238,11 @@ class BoardSyncNotifier extends Notifier<BoardSyncState> {
     unawaited(_persist());
   }
 
-  Future<BoardFetchResult> _fetchWithRetry(BoardRef refBoard) async {
-    const delays = [Duration(seconds: 2), Duration(seconds: 4), Duration(seconds: 8)];
-    BoardSyncException? last;
-    for (var attempt = 0; attempt <= delays.length; attempt++) {
-      try {
-        return await _service.fetchBoard(refBoard);
-      } on BoardSyncException catch (e) {
-        last = e;
-        if (!e.retryable || attempt == delays.length) rethrow;
-        await Future<void>.delayed(delays[attempt]);
-      }
-    }
-    throw last!;
-  }
-
-  Future<SyncOutcome> syncBoard(String boardId) async {
+  /// Single-attempt sync. Automatic retries were removed on purpose:
+  /// Pinterest must never be hammered by a clock. The next manual or
+  /// event-driven trigger is the retry, and the 45s cooldown below
+  /// (plus conditional requests) keeps request volume minimal.
+  Future<SyncOutcome> syncBoard(String boardId, {bool force = false}) async {
     final board = state.boards.where((b) => b.id == boardId).firstOrNull;
     if (board == null) {
       return SyncOutcome(
@@ -235,6 +250,28 @@ class BoardSyncNotifier extends Notifier<BoardSyncState> {
         newCount: 0,
         fetchedCount: 0,
         errorMessage: 'Board is no longer linked.',
+      );
+    }
+    // In-flight lock: one board sync at a time, no duplicate fetches.
+    if (state.syncingBoardId != null) {
+      return SyncOutcome(
+        boardId: boardId,
+        newCount: 0,
+        fetchedCount: board.pinCount,
+        skipped: true,
+      );
+    }
+    // 45s per-board cooldown for automatic triggers (empty deck,
+    // resume). Manual Sync now / fresh links pass force: true.
+    if (!force &&
+        board.lastSyncedAt != null &&
+        DateTime.now().difference(board.lastSyncedAt!) <
+            const Duration(seconds: 45)) {
+      return SyncOutcome(
+        boardId: boardId,
+        newCount: 0,
+        fetchedCount: board.pinCount,
+        skipped: true,
       );
     }
     state = state.copyWith(syncingBoardId: boardId);
@@ -245,7 +282,28 @@ class BoardSyncNotifier extends Notifier<BoardSyncState> {
         canonicalUrl: board.canonicalUrl,
         rssUrl: board.rssUrl,
       );
-      final fetched = await _fetchWithRetry(refBoard);
+      final fetched = await _service.fetchBoard(
+        refBoard,
+        etag: board.etag,
+        lastModified: board.lastModified,
+      );
+      if (fetched.notModified) {
+        _replaceBoard(
+          board.copyWith(
+            lastSyncedAt: DateTime.now(),
+            lastStatus: 'ok',
+            clearError: true,
+            etag: fetched.etag ?? board.etag,
+            lastModified: fetched.lastModified ?? board.lastModified,
+          ),
+        );
+        return SyncOutcome(
+          boardId: board.id,
+          newCount: 0,
+          fetchedCount: board.pinCount,
+          notModified: true,
+        );
+      }
       final displayName = fetched.title.isNotEmpty
           ? fetched.title
           : board.displayName;
@@ -334,6 +392,8 @@ class BoardSyncNotifier extends Notifier<BoardSyncState> {
           lastStatus: 'ok',
           clearError: true,
           pinCount: fetched.pins.length,
+          etag: fetched.etag ?? board.etag,
+          lastModified: fetched.lastModified ?? board.lastModified,
         ),
       );
       return SyncOutcome(
@@ -368,10 +428,10 @@ class BoardSyncNotifier extends Notifier<BoardSyncState> {
 
   /// Syncs every linked board sequentially. Errors are recorded per
   /// board; one failing board does not stop the others.
-  Future<List<SyncOutcome>> syncAll() async {
+  Future<List<SyncOutcome>> syncAll({bool force = false}) async {
     final outcomes = <SyncOutcome>[];
     for (final board in [...state.boards]) {
-      outcomes.add(await syncBoard(board.id));
+      outcomes.add(await syncBoard(board.id, force: force));
     }
     return outcomes;
   }

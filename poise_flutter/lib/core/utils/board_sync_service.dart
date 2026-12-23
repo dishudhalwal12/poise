@@ -81,10 +81,25 @@ class BoardPin {
 }
 
 class BoardFetchResult {
-  const BoardFetchResult({required this.title, required this.pins});
+  const BoardFetchResult({
+    required this.title,
+    required this.pins,
+    this.notModified = false,
+    this.etag,
+    this.lastModified,
+  });
 
   final String title;
   final List<BoardPin> pins;
+
+  /// True when the server answered 304 to our conditional request:
+  /// nothing changed, no re-parse or re-download needed.
+  final bool notModified;
+
+  /// Validators returned by the server (may be null; Pinterest RSS
+  /// currently sends neither on most boards).
+  final String? etag;
+  final String? lastModified;
 }
 
 /// Matches `/pin/<id>/` where the id is numeric (older pins) …
@@ -312,12 +327,22 @@ class BoardSyncService {
   /// Throws [BoardSyncException] with a user-actionable message:
   /// 404/403 → board missing or private, 429/5xx → retryable, socket or
   /// timeout → offline/retryable, 200 with zero usable items → empty.
-  Future<BoardFetchResult> fetchBoard(BoardRef board) async {
+  Future<BoardFetchResult> fetchBoard(
+    BoardRef board, {
+    String? etag,
+    String? lastModified,
+  }) async {
     final client = _client();
     try {
       final request = await client.getUrl(Uri.parse(board.rssUrl))
         ..followRedirects = true
         ..maxRedirects = 5;
+      if (etag != null && etag.isNotEmpty) {
+        request.headers.set(HttpHeaders.ifNoneMatchHeader, etag);
+      }
+      if (lastModified != null && lastModified.isNotEmpty) {
+        request.headers.set(HttpHeaders.ifModifiedSinceHeader, lastModified);
+      }
       final response = await request.close().timeout(
         const Duration(seconds: 20),
       );
@@ -326,6 +351,20 @@ class BoardSyncService {
           .join()
           .timeout(const Duration(seconds: 20));
       final status = response.statusCode;
+      final responseEtag = response.headers.value(HttpHeaders.etagHeader);
+      final responseLastModified = response.headers.value(
+        HttpHeaders.lastModifiedHeader,
+      );
+      if (status == 304) {
+        await response.drain<void>();
+        return BoardFetchResult(
+          title: '',
+          pins: const [],
+          notModified: true,
+          etag: responseEtag,
+          lastModified: responseLastModified,
+        );
+      }
       if (status == 200) {
         final parsed = parseBoardRss(body);
         if (parsed.pins.isEmpty) {
@@ -334,7 +373,12 @@ class BoardSyncService {
             'This board has no photos yet, or its feed is empty.',
           );
         }
-        return parsed;
+        return BoardFetchResult(
+          title: parsed.title,
+          pins: parsed.pins,
+          etag: responseEtag,
+          lastModified: responseLastModified,
+        );
       }
       if (status == 404 || status == 403) {
         throw const BoardSyncException(
@@ -345,15 +389,13 @@ class BoardSyncService {
       if (status == 429) {
         throw const BoardSyncException(
           BoardSyncErrorKind.rateLimited,
-          'Pinterest is rate limiting requests. We will retry shortly.',
-          retryable: true,
+          'Pinterest rate-limited — try again shortly',
         );
       }
       if (status >= 500 && status < 600) {
         throw BoardSyncException(
           BoardSyncErrorKind.serverError,
-          'Pinterest returned $status. We will retry shortly.',
-          retryable: true,
+          'Pinterest is unavailable right now — try again shortly.',
         );
       }
       throw BoardSyncException(

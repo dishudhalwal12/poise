@@ -314,7 +314,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 : () async {
                                     final outcomes = await ref
                                         .read(boardSyncProvider.notifier)
-                                        .syncAll();
+                                        .syncAll(force: true);
                                     if (!context.mounted) return;
                                     final added = outcomes.fold<int>(
                                       0,
