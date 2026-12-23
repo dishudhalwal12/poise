@@ -3,8 +3,8 @@
 **Deliverable:** `/Users/dishu/Downloads/Poise-release-arm64.apk`
 (copy of `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk`)
 
-- **Size:** 6,600,511 bytes (6.6 MB) — down from the 253 MB debug APK
-- **SHA-256:** `b5e6c44c9c7f45bbe85a1d26b7ccfdf5d7da5f8d373f3e28d697b6aa37285626`
+- **Size:** 6,597,223 bytes (6.6 MB) — down from the 253 MB debug APK
+- **SHA-256:** `96ec15090e25d65205bbf0ae373a708230414bc0f5f0f7f5ed79e9617e9cd7aa`
 - **ABI:** `arm64-v8a` only (`native-code: 'arm64-v8a'`; release build was
   `--target aarch64` only, no armv7/x86/x86_64 bundled)
 - **Package:** `com.poise.app` v0.1.0 (versionCode 1000, minSdk 24, targetSdk 37)
@@ -40,7 +40,7 @@
 | `META-INF/androidx/lifecycle/lifecycle-common/LICENSE.txt` | 10,175 |
 | `META-INF/androidx/annotation/annotation/LICENSE.txt` | 10,175 |
 | `AndroidManifest.xml` | 9,044 |
-| **Total uncompressed** | **8,140,696** (683 files; APK file is 6,600,511 bytes compressed) |
+| **Total uncompressed** | **8,140,696** (683 files; APK file is 6,597,223 bytes compressed) |
 
 ## Signing (secrets never in git)
 
@@ -62,7 +62,7 @@ Copy it (and the properties backup) somewhere safe, e.g. a password manager.
 
 ## Release-build verification on `poise_api35` (Gate 3 rule)
 
-Debug build uninstalled, signed release installed (`adb install`, Success). The final v0.1.0 asset was rebuilt once more after the logo/icon change (same signing key) and reinstalled/launched cleanly:
+Debug build uninstalled, signed release installed (`adb install`, Success). The published asset was built by CI from tag `v0.1.0` with the same keystore (certificate digest above), downloaded, re-verified with `apksigner`, installed over the local release build on the emulator and launched cleanly. A local pre-tag build of the same code (`b5e6c44c…`) differs only in zip timestamps:
 
 1. **Launches cleanly** — `am start` Complete, no FATAL/AndroidRuntime
    reflection crash in logcat (R8 keeps worked).
