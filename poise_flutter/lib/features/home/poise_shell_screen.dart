@@ -411,7 +411,9 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
             Positioned(
               left: 16,
               right: 16,
-              bottom: 18,
+              // Float above the deck action buttons + bottom nav instead
+              // of covering them (nav ~64dp + actions ~92dp + margin).
+              bottom: 148,
               child: Center(
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),

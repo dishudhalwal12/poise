@@ -182,7 +182,7 @@ class _PoseDeckScreenState extends ConsumerState<PoseDeckScreen> {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        DeckPoseImage(item: current),
+                        PoseFullImage(item: current),
                         // Bottom scrim
                         const Positioned(
                           left: 0,

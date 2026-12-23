@@ -124,7 +124,7 @@ class PoseDetailScreen extends ConsumerWidget {
                       ],
                     ),
                     clipBehavior: Clip.antiAlias,
-                    child: DeckPoseImage(item: item),
+                    child: PoseFullImage(item: item),
                   ),
                   const SizedBox(height: 24),
                   const _MicroHeading('About this pose'),

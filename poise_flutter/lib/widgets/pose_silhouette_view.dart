@@ -10,11 +10,13 @@ class PoseSilhouetteView extends StatelessWidget {
     super.key,
     required this.imageUrl,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
     this.accentColor = PoiseColors.accent,
   });
 
   final String imageUrl;
   final BoxFit fit;
+  final Alignment alignment;
   final Color accentColor;
 
   @override
@@ -42,6 +44,7 @@ class PoseSilhouetteView extends StatelessWidget {
     return Image.network(
       imageUrl,
       fit: fit,
+      alignment: alignment,
       loadingBuilder: (context, child, progress) {
         if (progress == null) return child;
         return Container(

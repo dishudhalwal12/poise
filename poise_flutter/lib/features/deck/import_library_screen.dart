@@ -460,7 +460,10 @@ class _ImportLibraryScreenState extends ConsumerState<ImportLibraryScreen> {
                             child: Stack(
                               fit: StackFit.expand,
                               children: [
-                                DeckPoseImage(item: item),
+                                DeckPoseImage(
+                                  item: item,
+                                  alignment: Alignment.topCenter,
+                                ),
                                 const Positioned(
                                   left: 0,
                                   right: 0,

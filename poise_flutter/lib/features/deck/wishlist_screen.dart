@@ -183,7 +183,7 @@ class _GridPoseCard extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            DeckPoseImage(item: item),
+            DeckPoseImage(item: item, alignment: Alignment.topCenter),
             const Positioned(
               left: 0,
               right: 0,
