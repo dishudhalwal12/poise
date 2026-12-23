@@ -38,6 +38,9 @@ class DeckPoseItem {
     this.localFilePath,
     this.anglesJson,
     this.category,
+    this.sourceType = 'local',
+    this.sourceId,
+    this.boardId,
   });
 
   final String id;
@@ -62,6 +65,19 @@ class DeckPoseItem {
 
   /// Precomputed or extracted JSON map of the 8 tracked joint angles.
   final String? anglesJson;
+
+  /// Sync origin: `local` (device import), `pinterest` (public board RSS
+  /// sync), or `community` (Serverpod template). Persisted alongside the
+  /// legacy [source] enum, which still drives sourceLabel rendering.
+  final String sourceType;
+
+  /// Stable external id: Pinterest pin id, template id as string, or the
+  /// local item id. Pinterest dedup keys on (sourceType, sourceId) so a
+  /// rejected or wishlisted pin is never resurfaced by a later sync.
+  final String? sourceId;
+
+  /// Linked Pinterest board id (`username/board-slug`), if any.
+  final String? boardId;
 
   final String? category;
 
@@ -90,6 +106,9 @@ class DeckPoseItem {
     'localFilePath': localFilePath,
     'anglesJson': anglesJson,
     'category': category,
+    'sourceType': sourceType,
+    'sourceId': sourceId,
+    'boardId': boardId,
   };
 
   factory DeckPoseItem.fromJson(Map<String, dynamic> json) {
@@ -113,6 +132,17 @@ class DeckPoseItem {
       localFilePath: json['localFilePath'] as String?,
       anglesJson: json['anglesJson'] as String?,
       category: json['category'] as String?,
+      // Backward compatible: pre-sync stored items have no sourceType.
+      sourceType:
+          json['sourceType'] as String? ??
+          (parseSource(json['source'] as String?) == DeckPoseSource.community
+              ? 'community'
+              : 'local'),
+      sourceId:
+          json['sourceId'] as String? ??
+          (json['templateId'] as num?)?.toInt().toString() ??
+          json['id'] as String?,
+      boardId: json['boardId'] as String?,
     );
   }
 
@@ -136,6 +166,9 @@ class DeckPoseItem {
       localFilePath: localFilePath,
       anglesJson: anglesJson ?? this.anglesJson,
       category: category,
+      sourceType: sourceType,
+      sourceId: sourceId,
+      boardId: boardId,
     );
   }
 }
@@ -311,6 +344,7 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
           imageUrl: template.imageUrl,
           anglesJson: template.anglesJson,
           category: template.category,
+          sourceType: 'community',
         ),
       );
     }
@@ -358,6 +392,7 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
           localFilePath: pick.path,
           anglesJson: pick.anglesJson,
           category: 'Local',
+          sourceType: 'local',
         ),
       );
       nextPos++;
@@ -376,6 +411,63 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
     );
     unawaited(_persist());
     return newItems.length;
+  }
+
+  /// Inserts freshly synced Pinterest pins right after the currently
+  /// visible card so the card under the user's finger never changes.
+  /// Dedup is absolute: any pin id already in the deck (any status,
+  /// including rejected/wishlisted) is skipped entirely.
+  /// Returns the number of pins actually inserted.
+  int insertPinterestPins(List<DeckPoseItem> pins) {
+    if (pins.isEmpty) return 0;
+    final existing = <String>{
+      for (final i in state.items)
+        if (i.sourceType == 'pinterest' && i.sourceId != null) i.sourceId!,
+    };
+    final fresh = [
+      for (final p in pins)
+        if (p.sourceId == null || !existing.contains(p.sourceId)) p,
+    ];
+    if (fresh.isEmpty) return 0;
+
+    final pendingSorted = state.pending;
+    if (pendingSorted.isEmpty) {
+      final startPos =
+          state.items.fold<int>(
+            -1,
+            (m, i) => i.queuePosition > m ? i.queuePosition : m,
+          ) +
+          1;
+      final placed = [
+        for (var i = 0; i < fresh.length; i++)
+          fresh[i].copyWith(queuePosition: startPos + i),
+      ];
+      state = state.copyWith(items: [...state.items, ...placed]);
+      unawaited(_persist());
+      return placed.length;
+    }
+
+    final current = pendingSorted.first;
+    final shifted = <String, int>{};
+    for (final item in pendingSorted.skip(1)) {
+      shifted[item.id] = item.queuePosition + fresh.length;
+    }
+    final placed = [
+      for (var i = 0; i < fresh.length; i++)
+        fresh[i].copyWith(queuePosition: current.queuePosition + 1 + i),
+    ];
+    state = state.copyWith(
+      items: [
+        for (final item in state.items) ...[
+          if (shifted.containsKey(item.id))
+            item.copyWith(queuePosition: shifted[item.id]),
+          if (item.id == current.id) ...[item, ...placed],
+          if (!shifted.containsKey(item.id) && item.id != current.id) item,
+        ],
+      ],
+    );
+    unawaited(_persist());
+    return placed.length;
   }
 
   void updateExtractedAngles(String id, String anglesJson) {
@@ -578,6 +670,7 @@ class PoseDeckNotifier extends Notifier<PoseDeckState> {
           imageUrl: templates[i].imageUrl,
           anglesJson: templates[i].anglesJson,
           category: templates[i].category,
+          sourceType: 'community',
         ),
     ];
   }

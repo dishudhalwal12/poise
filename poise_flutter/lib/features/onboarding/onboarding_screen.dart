@@ -16,6 +16,7 @@ class OnboardingScreen extends StatelessWidget {
     required this.onGetStarted,
     required this.onExploreDeck,
     this.notice,
+    this.onSyncBoardUrl,
   });
 
   final bool hasItems;
@@ -23,6 +24,10 @@ class OnboardingScreen extends StatelessWidget {
   final VoidCallback onGetStarted;
   final VoidCallback onExploreDeck;
   final String? notice;
+
+  /// Optional Pinterest board sync from first launch. When null the field
+  /// is hidden (keeps the widget usable in previews/tests).
+  final Future<void> Function(String url)? onSyncBoardUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -157,6 +162,13 @@ class OnboardingScreen extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (onSyncBoardUrl != null) ...[
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: 330,
+                        child: _OnboardingBoardField(onSync: onSyncBoardUrl!),
+                      ),
+                    ],
                     if (notice != null) ...[
                       const SizedBox(height: 8),
                       Container(
@@ -382,6 +394,93 @@ class _FloatingBadge extends StatelessWidget {
         ],
       ),
       child: Icon(icon, color: Colors.white, size: 17),
+    );
+  }
+}
+
+
+/// Pinterest board URL field shown under the onboarding CTA so a trip
+/// friend can sync the shared board on first launch.
+class _OnboardingBoardField extends StatefulWidget {
+  const _OnboardingBoardField({required this.onSync});
+
+  final Future<void> Function(String url) onSync;
+
+  @override
+  State<_OnboardingBoardField> createState() => _OnboardingBoardFieldState();
+}
+
+class _OnboardingBoardFieldState extends State<_OnboardingBoardField> {
+  final _ctrl = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final url = _ctrl.text.trim();
+    if (url.isEmpty || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.onSync(url);
+      if (mounted) _ctrl.clear();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _ctrl,
+          keyboardType: TextInputType.url,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _submit(),
+          style: const TextStyle(color: Colors.white, fontSize: 14),
+          decoration: InputDecoration(
+            hintText: 'Paste a Pinterest board URL',
+            hintStyle: const TextStyle(color: Color(0x99FFFFFF)),
+            filled: true,
+            fillColor: const Color(0xCC121214),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(999),
+              borderSide: const BorderSide(color: PoiseColors.border),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(999),
+              borderSide: const BorderSide(color: PoiseColors.border),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(999),
+              borderSide: const BorderSide(color: PoiseColors.purpleHi),
+            ),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          ),
+        ),
+        const SizedBox(height: 10),
+        FilledButton(
+          onPressed: _busy ? null : _submit,
+          style: FilledButton.styleFrom(
+            backgroundColor: PoiseColors.purpleHi,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+          child: Text(
+            _busy ? 'Syncing…' : 'Sync Board',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
     );
   }
 }

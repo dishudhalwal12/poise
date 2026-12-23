@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/poise_theme.dart';
+import '../../core/utils/board_sync_service.dart';
+import '../../providers/board_sync_provider.dart';
 import '../../providers/client_provider.dart';
 import '../../providers/pose_deck_provider.dart';
 import '../../providers/pose_templates_provider.dart';
@@ -35,6 +37,61 @@ class ImportLibraryScreen extends ConsumerStatefulWidget {
 
 class _ImportLibraryScreenState extends ConsumerState<ImportLibraryScreen> {
   bool _pinterestOpen = false;
+  bool _pinBusy = false;
+  final TextEditingController _boardUrlCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _boardUrlCtrl.dispose();
+    super.dispose();
+  }
+
+  void _showSnack(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg)),
+    );
+  }
+
+  Future<void> _syncFromBoardInput() async {
+    final url = _boardUrlCtrl.text.trim();
+    if (url.isEmpty) {
+      _showSnack('Paste a Pinterest board URL first.');
+      return;
+    }
+    setState(() => _pinBusy = true);
+    try {
+      final outcome = await ref.read(boardSyncProvider.notifier).linkBoard(url);
+      if (!mounted) return;
+      if (outcome.isError) {
+        _showSnack('Sync failed: ${outcome.errorMessage}');
+      } else {
+        _boardUrlCtrl.clear();
+        _showSnack(
+          outcome.newCount > 0
+              ? 'Synced · +${outcome.newCount} new poses'
+              : 'Board up to date',
+        );
+      }
+    } on BoardSyncException catch (e) {
+      if (mounted) _showSnack(e.message);
+    } catch (e) {
+      if (mounted) _showSnack('Sync failed: $e');
+    } finally {
+      if (mounted) setState(() => _pinBusy = false);
+    }
+  }
+
+  Future<void> _syncExistingBoard(String boardId) async {
+    final outcome = await ref.read(boardSyncProvider.notifier).syncBoard(boardId);
+    if (!mounted) return;
+    _showSnack(
+      outcome.isError
+          ? 'Sync failed: ${outcome.errorMessage}'
+          : outcome.newCount > 0
+          ? 'Synced · +${outcome.newCount} new poses'
+          : 'Board up to date',
+    );
+  }
 
   Future<void> _openCommunityUpload() async {
     final isSignedIn = ref.read(isAuthenticatedProvider);
@@ -208,7 +265,7 @@ class _ImportLibraryScreenState extends ConsumerState<ImportLibraryScreen> {
                               border: Border.all(color: PoiseColors.border),
                             ),
                             child: const Text(
-                              'Phase 4',
+                              'RSS',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
@@ -229,15 +286,135 @@ class _ImportLibraryScreenState extends ConsumerState<ImportLibraryScreen> {
                         borderRadius: BorderRadius.circular(18),
                         border: Border.all(color: PoiseColors.border),
                       ),
-                      child: const Text(
-                        'Official Pinterest API/OAuth import arrives in Phase 4 — Poise will never scrape Pinterest. Until then, add photos locally or upload to the Serverpod community library.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 1.45,
-                          color: PoiseColors.inkBody,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            'Public board sync over RSS: paste a board link and new pins join your deck. Already-synced poses are never duplicated, and rejected poses stay rejected.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.45,
+                              color: PoiseColors.inkBody,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _boardUrlCtrl,
+                            keyboardType: TextInputType.url,
+                            textInputAction: TextInputAction.done,
+                            onSubmitted: (_) => _syncFromBoardInput(),
+                            style: const TextStyle(color: Colors.white, fontSize: 14),
+                            decoration: InputDecoration(
+                              hintText: 'pinterest.com/username/board',
+                              hintStyle: const TextStyle(color: PoiseColors.inkMuted),
+                              filled: true,
+                              fillColor: PoiseColors.backgroundDeep,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(999),
+                                borderSide: const BorderSide(color: PoiseColors.border),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(999),
+                                borderSide: const BorderSide(color: PoiseColors.border),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(999),
+                                borderSide: const BorderSide(color: PoiseColors.purpleHi),
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          FilledButton(
+                            onPressed: _pinBusy ? null : _syncFromBoardInput,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: PoiseColors.purpleHi,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                            child: Text(
+                              _pinBusy ? 'Syncing…' : 'Sync Board',
+                              style: const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+                  ],
+                  if (ref.watch(boardSyncProvider).hasBoards) ...[
+                    const SizedBox(height: 26),
+                    const Text(
+                      'LINKED BOARDS',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.54,
+                        color: PoiseColors.inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    for (final board in ref.watch(boardSyncProvider).boards) ...[
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: PoiseColors.surface,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: PoiseColors.border),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    board.displayName.isNotEmpty
+                                        ? board.displayName
+                                        : board.id,
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    board.lastError != null
+                                        ? board.lastError!
+                                        : '${board.pinCount} pins · synced ${relativeTimeLabel(board.lastSyncedAt)}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: board.lastError != null
+                                          ? PoiseColors.error
+                                          : PoiseColors.inkSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: ref.watch(boardSyncProvider).syncingBoardId == board.id
+                                  ? null
+                                  : () => _syncExistingBoard(board.id),
+                              child: const Text('Sync now'),
+                            ),
+                            TextButton(
+                              onPressed: () => ref
+                                  .read(boardSyncProvider.notifier)
+                                  .unlinkBoard(board.id),
+                              style: TextButton.styleFrom(
+                                foregroundColor: PoiseColors.error,
+                              ),
+                              child: const Text('Unlink'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                   ],
                   const SizedBox(height: 26),
                   const Text(

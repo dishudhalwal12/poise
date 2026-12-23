@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/poise_theme.dart';
+import '../../core/utils/board_sync_service.dart';
+import '../../providers/board_sync_provider.dart';
 import '../../core/utils/pose_ml_service.dart';
 import '../../providers/client_provider.dart';
 import '../../providers/pose_deck_provider.dart';
@@ -270,6 +272,82 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 24),
+                  const _MicroHeading('Pinned boards'),
+                  const SizedBox(height: 10),
+                  Builder(
+                    builder: (context) {
+                      final boardsState = ref.watch(boardSyncProvider);
+                      if (boardsState.boards.isEmpty) {
+                        return const Text(
+                          'No Pinterest boards linked yet. Add one from Import.',
+                          style: TextStyle(color: PoiseColors.inkSecondary),
+                        );
+                      }
+                      final lastSynced = boardsState.boards
+                          .map((b) => b.lastSyncedAt)
+                          .whereType<DateTime>()
+                          .fold<DateTime?>(
+                            null,
+                            (latest, d) =>
+                                latest == null || d.isAfter(latest) ? d : latest,
+                          );
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              _StatusChip(
+                                label:
+                                    '${boardsState.boards.length} board${boardsState.boards.length == 1 ? '' : 's'} · last synced ${relativeTimeLabel(lastSynced)}',
+                                color: PoiseColors.inkBody,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          OutlinedButton(
+                            onPressed: boardsState.isSyncing
+                                ? null
+                                : () async {
+                                    final outcomes = await ref
+                                        .read(boardSyncProvider.notifier)
+                                        .syncAll();
+                                    if (!context.mounted) return;
+                                    final added = outcomes.fold<int>(
+                                      0,
+                                      (sum, o) => sum + o.newCount,
+                                    );
+                                    final firstError = outcomes
+                                        .where((o) => o.isError)
+                                        .firstOrNull;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          firstError != null
+                                              ? 'Sync failed: ${firstError.errorMessage}'
+                                              : added > 0
+                                              ? 'Synced · +$added new poses'
+                                              : 'Board up to date',
+                                        ),
+                                      ),
+                                    );
+                                  },
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: PoiseColors.surfaceElevated,
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: PoiseColors.border),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                            child: const Text('Sync now'),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 24),
                   const _MicroHeading('About'),

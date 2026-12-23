@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/theme/poise_theme.dart';
+import '../../core/utils/board_sync_service.dart';
+import '../../providers/board_sync_provider.dart';
 import '../../core/utils/pose_ml_service.dart';
 import '../../providers/pose_deck_provider.dart';
 import '../../providers/pose_templates_provider.dart';
@@ -33,7 +37,8 @@ class PoiseShellScreen extends ConsumerStatefulWidget {
   ConsumerState<PoiseShellScreen> createState() => _PoiseShellScreenState();
 }
 
-class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen> {
+class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen>
+    with WidgetsBindingObserver {
   final _picker = ImagePicker();
 
   _PoiseTab _tab = _PoiseTab.feed;
@@ -42,11 +47,143 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen> {
   bool _isImporting = false;
   String? _onboardNotice;
   Timer? _toastTimer;
+  Timer? _boardSyncTimer;
+  DateTime? _lastBoardSyncAt;
+  ProviderSubscription<BoardSyncState>? _boardSub;
+
+  static const MethodChannel _shareChannel = MethodChannel(
+    'poise/share_intent',
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _shareChannel.setMethodCallHandler(_onShareMethodCall);
+    _boardSub = ref.listenManual<BoardSyncState>(boardSyncProvider, (
+      _,
+      next,
+    ) {
+      _syncBoardTimerFor(next.hasBoards);
+    });
+    unawaited(_checkPendingNativeShare());
+  }
 
   @override
   void dispose() {
     _toastTimer?.cancel();
+    _boardSyncTimer?.cancel();
+    _boardSub?.close();
+    WidgetsBinding.instance.removeObserver(this);
+    _shareChannel.setMethodCallHandler(null);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_checkPendingNativeShare());
+      _maybeAutoSyncOnResume();
+      _syncBoardTimerFor(ref.read(boardSyncProvider).hasBoards);
+    } else {
+      // Paused/backgrounded: stop the foreground poll entirely.
+      _boardSyncTimer?.cancel();
+      _boardSyncTimer = null;
+    }
+  }
+
+  void _syncBoardTimerFor(bool hasBoards) {
+    if (!hasBoards) {
+      _boardSyncTimer?.cancel();
+      _boardSyncTimer = null;
+      return;
+    }
+    _boardSyncTimer ??= Timer.periodic(const Duration(seconds: 60), (_) {
+      _maybeAutoSyncOnResume();
+    });
+  }
+
+  void _maybeAutoSyncOnResume() {
+    if (!ref.read(boardSyncProvider).hasBoards) return;
+    final now = DateTime.now();
+    final last = _lastBoardSyncAt;
+    if (last != null && now.difference(last) < const Duration(seconds: 15)) {
+      return;
+    }
+    _lastBoardSyncAt = now;
+    unawaited(ref.read(boardSyncProvider.notifier).syncAll());
+  }
+
+  Future<dynamic> _onShareMethodCall(MethodCall call) async {
+    if (call.method == 'sharedText') {
+      final text = call.arguments as String?;
+      if (text != null && text.isNotEmpty) {
+        await _handleSharedText(text);
+      }
+    }
+    return null;
+  }
+
+  Future<void> _checkPendingNativeShare() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final pending = prefs.getString('poise_pending_share_text');
+      if (pending != null && pending.isNotEmpty) {
+        await prefs.remove('poise_pending_share_text');
+        await _handleSharedText(pending);
+      }
+    } catch (_) {
+      // Best-effort for this test build.
+    }
+  }
+
+  Future<void> _handleSharedText(String text) async {
+    final lower = text.toLowerCase();
+    if (!lower.contains('pinterest.') && !lower.contains('pin.it')) return;
+    if (mounted) setState(() => _tab = _PoiseTab.importLib);
+    await _syncBoardFromUrl(text, goToFeedOnSuccess: false);
+  }
+
+  Future<void> _syncBoardFromUrl(
+    String url, {
+    required bool goToFeedOnSuccess,
+  }) async {
+    try {
+      final outcome = await ref.read(boardSyncProvider.notifier).linkBoard(url);
+      if (!mounted) return;
+      if (outcome.isError) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Sync failed: ${outcome.errorMessage}')),
+        );
+        return;
+      }
+      _lastBoardSyncAt = DateTime.now();
+      if (goToFeedOnSuccess) {
+        ref.read(poseDeckProvider.notifier).dismissOnboarding();
+        setState(() => _tab = _PoiseTab.feed);
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            outcome.newCount > 0
+                ? 'Synced · +${outcome.newCount} new poses'
+                : 'Board up to date',
+          ),
+        ),
+      );
+    } on BoardSyncException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Sync failed: $e')));
+      }
+    }
   }
 
   Future<void> _importLocalPhotos() async {
@@ -202,6 +339,8 @@ class _PoiseShellScreenState extends ConsumerState<PoiseShellScreen> {
         isBusy: _isImporting,
         notice: _onboardNotice,
         onGetStarted: _importLocalPhotos,
+        onSyncBoardUrl: (url) =>
+            _syncBoardFromUrl(url, goToFeedOnSuccess: true),
         onExploreDeck: () {
           ref.read(poseDeckProvider.notifier).dismissOnboarding();
           setState(() => _tab = _PoiseTab.feed);

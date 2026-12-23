@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
@@ -602,8 +603,17 @@ class _PoseCameraScreenState extends ConsumerState<PoseCameraScreen>
 
   Widget _buildOverlayReference() {
     final remoteUrl = widget.deckItem?.imageUrl ?? widget.template?.imageUrl;
+    final localPath = widget.deckItem?.localFilePath;
     final child = _localOverlayBytes != null
         ? Image.memory(_localOverlayBytes!, fit: BoxFit.contain)
+        : localPath != null && localPath.isNotEmpty
+        // Synced/imported items restored from storage have no in-memory
+        // bytes; render the copied file so the reference still shows.
+        ? Image.file(
+            File(localPath),
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          )
         : remoteUrl != null && remoteUrl.isNotEmpty
         ? PoseSilhouetteView(
             imageUrl: remoteUrl,
