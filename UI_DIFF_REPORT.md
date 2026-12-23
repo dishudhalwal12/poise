@@ -19,7 +19,7 @@ log and `src/styles/tokens.css` for the implemented tokens).
   — `npx tauri android build --apk --debug --target aarch64`, exit 0,
   253 MB, `native-code: 'arm64-v8a'`, `com.poise.app` v0.1.0 (minSdk 24 /
   targetSdk 37), SHA-256
-  `aea9dc8b4b74b038563875916cfb445615ff019eec6ddb9d032649fedf242445` (round-3 polish build).
+  `0304bfb77020cd604232384e23ca94a7546b869bd1e1b41d4d97c72bcde0b216` (round-4 final polish build).
 
 ## Sampled vs implemented values
 
@@ -138,7 +138,7 @@ connected)**.
 
 Verified against a regenerated `screenshots/side_by_side_comparison.png`
 (inspected panel-by-panel) on `poise_api35`, final SHA
-`aea9dc8b4b74b038563875916cfb445615ff019eec6ddb9d032649fedf242445`:
+`0304bfb77020cd604232384e23ca94a7546b869bd1e1b41d4d97c72bcde0b216`:
 
 1. **Status/nav bars (native):** `MainActivity` now sets transparent bars +
    `WindowInsetsControllerCompat.isAppearanceLightStatusBars=false` /
@@ -175,3 +175,26 @@ Remaining deliberate deltas vs the reference mock: Android's taller
 space), onboarding cards sit slightly larger/left-weighted than the
 reference's (unclipped, breathing room preserved), and photo content is
 test photography rather than the reference's models.
+
+
+---
+
+## Round 4 — final CSS polish (2 tweaks)
+
+1. **Onboarding gradient + chevrons:** gradient stops compressed so the
+   fade reaches pure `#121214` at the 50% stop — just below the tilted
+   cards' bottom edge — leaving `"Frame Your Perfect Pose"` on a flat
+   near-black backdrop (maximum contrast on the coral `Perfect`).
+   Verified in the recaptured onboarding screenshot. CTA chevrons set to
+   1.5px stroke with softer stepped opacity (20%/40%/65% left→right).
+2. **Settings bottom padding:** `.settings-scroll` adds 24px over the base
+   scroll padding (108px + safe-area total). Verified in
+   `screenshots/07_settings_scrolled.png`: the diagnostics footer
+   (`overlay: idle · service: stopped …`) now sits with clean breathing
+   room above the bottom navigation bar at max scroll.
+
+No other changes; recaptured onboarding/settings only (no full re-audit),
+composite regenerated from the updated captures. Final APK:
+`0304bfb77020cd604232384e23ca94a7546b869bd1e1b41d4d97c72bcde0b216`.
+Note: the emulator library was cleared for the onboarding capture, so the
+app currently sits at first-run onboarding — tap **Get Started** to import.

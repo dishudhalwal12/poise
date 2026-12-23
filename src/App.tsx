@@ -48,7 +48,7 @@ const IconChevronLeft = () => (
   <svg {...S}><polyline points="15 18 9 12 15 6" /></svg>
 );
 const IconChevronsRight = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="2 5 8 12 2 19" opacity=".25" /><polyline points="6 5 12 12 6 19" opacity=".5" /><polyline points="10 5 16 12 10 19" opacity=".85" /></svg>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="2 5 8 12 2 19" opacity=".2" /><polyline points="6 5 12 12 6 19" opacity=".4" /><polyline points="10 5 16 12 10 19" opacity=".65" /></svg>
 );
 const IconFlame = () => (
   <svg {...S}><path d="M12 22c3.9 0 6.5-2.6 6.5-6.2 0-2.7-1.7-5-3.2-6.5-1.3-1.3-2.5-3.1-2.5-6.1-2.9 1.6-4.7 4.4-4.7 7.1-.9-.4-1.6-1.1-2-2.2-.5 1.3-.8 2.7-.8 4.1C5.3 18.9 8.1 22 12 22z" /><path d="M11.2 17.8a2.4 2.4 0 0 0 2.4-2.4c0-1.1-.7-2-1.4-2.8-.5.9-1 1.6-1 2.8" /></svg>
@@ -833,7 +833,7 @@ export default function App() {
         </div>
         <button className="circle-btn" aria-label="Refresh diagnostics" onClick={() => void refreshDiag()}><IconRefresh /></button>
       </header>
-      <div className="scroll-area">
+      <div className="scroll-area settings-scroll">
         <h2 className="micro-heading">Overlay defaults</h2>
         <div className="setting-row">
           <span>Overlay permission</span>

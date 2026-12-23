@@ -9,13 +9,15 @@
   --surface-chip: #222226;
 
   /* Onboarding warm rust gradient (sampled stops) */
+  /* Fade finishes at ~50% (just below the tilted cards) so the headline
+     sits on pure #121214 for maximum contrast (round-4 polish). */
   --onboard-gradient: linear-gradient(
     180deg,
     #9c2f12 0%,
-    #8e2a13 22%,
-    #6e2519 42%,
-    #3d2020 62%,
-    #1c1517 80%,
+    #8a2813 14%,
+    #5f231c 28%,
+    #2c1b1e 40%,
+    #121214 50%,
     #121214 100%
   );
   --glow-rust: rgba(124, 39, 17, 0.55);

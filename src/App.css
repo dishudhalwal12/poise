@@ -649,6 +649,12 @@ button:disabled {
 
 /* ================= Scroll screens ================= */
 
+.settings-scroll {
+  /* Extra 24px over the base scroll padding (round-4 polish) so the
+     diagnostics footer clears the bottom navigation bar. */
+  padding-bottom: calc(var(--safe-bottom) + 108px);
+}
+
 .scroll-area {
   flex: 1;
   min-height: 0;
