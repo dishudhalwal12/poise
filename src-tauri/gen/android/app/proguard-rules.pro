@@ -60,3 +60,16 @@
 -keepattributes SourceFile,LineNumberTable
 -keepattributes RuntimeVisibleAnnotations,RuntimeInvisibleAnnotations,AnnotationDefault,InnerClasses,EnclosingMethod
 -renamesourcefileattribute SourceFile
+
+# ML Kit pose detection (merged test branch) pulls in WorkManager/Room,
+# whose generated database implementations are loaded reflectively by
+# androidx.startup at process start. Without these keeps the release
+# build crashes on launch with:
+#   Failed to create an instance of androidx.work.impl.WorkDatabase
+-keep class androidx.work.** { *; }
+-keep class androidx.room.** { *; }
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn androidx.work.**
+-dontwarn androidx.room.**
