@@ -6,6 +6,13 @@ log and `src/styles/tokens.css` for the implemented tokens).
 **Device:** `poise_api35` emulator (API 35 / Android 15, `arm64-v8a`,
 1080×2400). All screenshots below are from that emulator, final build.
 
+
+> Repo hygiene note: the individual per-screen captures
+> (`screenshots/01_*.png` … `07_*.png`) are local QA artifacts and are
+> gitignored. The tracked evidence in this repo is the canonical
+> `screenshots/side_by_side_comparison.png` composite and
+> `screenshots/08_overlay_camera.png`.
+
 **Initials (exact deliverables):**
 
 - Comparison composite: `screenshots/side_by_side_comparison.png`

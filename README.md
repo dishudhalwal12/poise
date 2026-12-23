@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/hero.jpg" width="900" alt="Poise screens next to the design reference they were built from">
+  <img src="screenshots/side_by_side_comparison.png" width="900" alt="Poise screens next to the design reference they were built from">
 </p>
 
 Poise is for that moment on a trip when someone finds a photo they want to recreate and everyone else is standing around holding phones. One person, usually whoever has the best camera, collects the inspiration shots, then works through them one at a time. Pick the pose, line the real scene up against it, take the photo with the stock camera.
@@ -70,7 +70,8 @@ src/                        React UI (feed, wishlist, import, settings)
 src/styles/tokens.css       Colours and geometry sampled from the design reference
 plugins/tauri-plugin-poise/ Rust commands + Kotlin plugin (picker, SQLite, overlay, camera)
 src-tauri/                  Tauri app; gen/android is the generated Android project
-screenshots/                Emulator captures and the side-by-side comparison
+screenshots/                Side-by-side comparison composite + overlay capture
+                            (per-screen captures are local QA artifacts, gitignored)
 DESIGN_TOKENS.md            Where every colour and radius came from, pixel by pixel
 GATE0_REPORT.md             Overlay proof-of-concept results (emulator + deferred S23 checks)
 UI_DIFF_REPORT.md           Visual comparison notes and remaining differences
