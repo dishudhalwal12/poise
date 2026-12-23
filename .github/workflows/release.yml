@@ -1,0 +1,122 @@
+name: Release
+
+# Tag a version to cut a release, e.g. `git tag v0.2.0 && git push origin v0.2.0`.
+# Signing: set these repository secrets for a stable, updateable signature
+#   ANDROID_KEYSTORE_BASE64   base64 of poise-release.jks
+#   ANDROID_KEYSTORE_PASSWORD password for the keystore
+#   ANDROID_KEY_ALIAS         key alias inside the keystore
+#   ANDROID_KEY_PASSWORD      password for the key
+# Without them the workflow generates an ephemeral CI key so the build is
+# still installable, but that signature changes every run and will not
+# update over an existing install. See RELEASE_REPORT.md.
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    name: Signed release APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-37.0 build-tools;37.0.0 cmake;3.22.1 ndk;28.2.13676358"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust and Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-cargo-gradle-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-gradle-
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Set up Node and install dependencies
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Prepare signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$HOME/.android/poise-release.jks"
+            echo "Using the repository signing key."
+          else
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret set. Generating an ephemeral CI key; this signature will not match previous releases."
+            "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$HOME/.android/poise-release.jks" \
+              -alias poise-release -keyalg RSA -keysize 2048 -validity 10000 -storetype JKS \
+              -storepass ci-ephemeral-password -keypass ci-ephemeral-password \
+              -dname "CN=Poise CI, OU=Poise, O=Poise, L=Unknown, ST=Unknown, C=US"
+            export ANDROID_KEYSTORE_PASSWORD=ci-ephemeral-password
+            export ANDROID_KEY_ALIAS=poise-release
+            export ANDROID_KEY_PASSWORD=ci-ephemeral-password
+          fi
+          {
+            echo "storeFile=$HOME/.android/poise-release.jks"
+            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+            echo "keyAlias=$ANDROID_KEY_ALIAS"
+            echo "keyPassword=$ANDROID_KEY_PASSWORD"
+          } > src-tauri/gen/android/keystore.properties
+
+      - name: Build release APK (arm64 only)
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_SDK_ROOT }}
+          NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/28.2.13676358
+        run: npx tauri android build --apk --target aarch64
+
+      - name: Verify signature and prepare the asset
+        run: |
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -path "*release*" -name "*.apk" | head -1)
+          test -n "$APK" || { echo "release APK not found"; exit 1; }
+          "$ANDROID_SDK_ROOT/build-tools/37.0.0/apksigner" verify --print-certs "$APK" | head -3
+          cp "$APK" Poise-release-arm64.apk
+          sha256sum Poise-release-arm64.apk | tee Poise-release-arm64.apk.sha256
+          ls -lh Poise-release-arm64.apk
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            Poise-release-arm64.apk
+            Poise-release-arm64.apk.sha256
+          generate_release_notes: true
+          fail_on_unmatched_files: true
